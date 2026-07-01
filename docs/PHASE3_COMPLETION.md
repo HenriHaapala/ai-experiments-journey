@@ -15,7 +15,7 @@ Successfully completed Phase 3 core implementation: LangChain-powered agent serv
 
 **Separate Docker Service** (port 8001):
 - FastAPI REST API
-- LangChain ReAct agent with Groq LLM (llama-3.3-70b-versatile)
+- LangChain ReAct agent with Groq LLM (openai/gpt-oss-120b)
 - Redis conversation memory (7-day TTL)
 - Mock/real backend toggle for testing
 
@@ -194,7 +194,7 @@ User Query (Natural Language)
     ↓
 Agent Service (FastAPI, port 8001)
     ↓
-LangChain ReAct Agent (Groq llama-3.3-70b-versatile)
+LangChain ReAct Agent (Groq openai/gpt-oss-120b)
     ↓
 Tool Selection (Autonomous decision-making)
     ↓

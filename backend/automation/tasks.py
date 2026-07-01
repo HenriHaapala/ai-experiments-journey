@@ -198,7 +198,7 @@ def _summarize_entry_with_groq(entry: Dict[str, Any]) -> Tuple[Optional[str], Li
     """
     payload = entry.get("summary_payload")
     groq_api_key = os.getenv("GROQ_API_KEY")
-    groq_model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
     if not payload or not groq_api_key:
         return None, []

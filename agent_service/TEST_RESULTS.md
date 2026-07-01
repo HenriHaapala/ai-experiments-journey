@@ -221,7 +221,7 @@ docker exec aiportfolio-redis redis-cli LRANGE "conversation:test_conv_002" 0 -1
   "timestamp": "2025-12-06T20:18:33.134156",
   "metadata": {
     "intermediate_steps": 2,
-    "model": "llama-3.3-70b-versatile"
+    "model": "openai/gpt-oss-120b"
   }
 }
 ```
@@ -310,7 +310,7 @@ All core functionality tested and working:
 - ✅ Error handling robust
 - ✅ Docker deployment successful (6 containers)
 - ✅ Mock backend provides realistic test data
-- ✅ Groq LLM integration working (llama-3.3-70b-versatile)
+- ✅ Groq LLM integration working (openai/gpt-oss-120b)
 - ✅ Autonomous tool selection and execution
 - ✅ Multi-tool orchestration and synthesis
 - ✅ Conversation memory with Redis (7-day TTL)

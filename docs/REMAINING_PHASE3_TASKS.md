@@ -13,7 +13,7 @@
 2. **LangChain Agent Service** ✅
    - Location: `agent_service/` directory
    - Running on Docker port 8001 (healthy)
-   - Full MCP tool integration with Groq LLM (llama-3.3-70b-versatile)
+   - Full MCP tool integration with Groq LLM (openai/gpt-oss-120b)
    - Redis conversation memory
    - Tested and verified (see `agent_service/TEST_RESULTS.md`)
 

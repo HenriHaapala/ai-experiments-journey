@@ -164,7 +164,7 @@ The application provides two separate chat/AI systems with distinct purposes:
 **Technology Stack**:
 - Cohere `embed-english-v3.0` for query embedding (1024 dimensions)
 - pgvector for semantic similarity search via `smart_retrieve()`
-- Groq `llama-3.3-70b-versatile` for answer generation
+- Groq `openai/gpt-oss-120b` for answer generation
 - Django REST Framework
 
 **Request**:
@@ -223,7 +223,7 @@ The application provides two separate chat/AI systems with distinct purposes:
 
 **Technology Stack**:
 - LangChain for agent orchestration
-- Groq `llama-3.3-70b-versatile` for reasoning
+- Groq `openai/gpt-oss-120b` for reasoning
 - Model Context Protocol (MCP) tools integration
 - Redis for conversation memory
 - FastAPI
@@ -381,7 +381,7 @@ External World (GitHub, Claude Desktop, etc.)
 [MCP Server] (5 tools: get_roadmap, search_knowledge, etc.)
     ↓
 [LangChain Agent Service] (separate Docker container)
-    ├── Agent Brain (Groq API - llama-3.3-70b-versatile)
+    ├── Agent Brain (Groq API - openai/gpt-oss-120b)
     ├── MCP Tool Integration
     ├── Conversation Memory
     └── Task Orchestration
@@ -424,7 +424,7 @@ Django ORM → PostgreSQL + pgvector
 - **Natural Language Interface**: Ask questions in plain English
 - **Multi-Tool Orchestration**: Chain multiple MCP tools together
 - **Context-Aware**: Maintains conversation history and learning context
-- **Reasoning**: Uses Groq's llama-3.3-70b-versatile for decision-making
+- **Reasoning**: Uses Groq's openai/gpt-oss-120b for decision-making
 - **Proactive Suggestions**: "You haven't logged learning for 3 days - want help?"
 
 **Example Use Cases:**
@@ -592,7 +592,7 @@ services:
 
 **✅ Step 3: MCP Tool Integration in Agent** (COMPLETE - Dec 6, 2025)
 - ✅ Created LangChain tool wrappers for 5 MCP tools
-- ✅ Implemented agent with Groq LLM (llama-3.3-70b-versatile)
+- ✅ Implemented agent with Groq LLM (openai/gpt-oss-120b)
 - ✅ Added conversation memory with Redis
 - ✅ Tested agent with example queries (see `agent_service/TEST_RESULTS.md`)
 
@@ -648,7 +648,7 @@ services:
 ### Technology Stack (Phase 3 Additions)
 
 - **LangChain**: Agent orchestration framework
-- **Groq API**: LLM inference (llama-3.3-70b-versatile) - FREE tier
+- **Groq API**: LLM inference (openai/gpt-oss-120b) - FREE tier
 - **FastAPI**: Agent service HTTP API
 - **Redis**: Caching and conversation memory
 - **APScheduler**: Background task scheduling
@@ -711,7 +711,7 @@ services:
 
 **December 6, 2025:**
 - ✅ **LangChain Agent** - Full implementation in `agent_service/`
-- ✅ **Groq Integration** - llama-3.3-70b-versatile for reasoning
+- ✅ **Groq Integration** - openai/gpt-oss-120b for reasoning
 - ✅ **Redis Memory** - Conversation history tracking
 - ✅ **Docker Service** - Running on port 8001 (healthy)
 
@@ -2171,8 +2171,8 @@ If the task is unreasonable or infeasible, or if any of the tests are incorrect,
 The assistant is Claude, created by Anthropic. The current model is Claude Sonnet 4.5. When an LLM is needed for code generation or API calls, please default to Claude Sonnet 4.5 unless the user requests otherwise. The exact model string for Claude Sonnet 4.5 is `claude-sonnet-4-5-20250929`.
 
 For this project:
-- **Backend RAG Chat**: Uses Groq `llama-3.3-70b-versatile` (NOT OpenAI)
-- **Agent Service**: Uses Groq `llama-3.3-70b-versatile` (NOT OpenAI)
+- **Backend RAG Chat**: Uses Groq `openai/gpt-oss-120b` (NOT OpenAI)
+- **Agent Service**: Uses Groq `openai/gpt-oss-120b` (NOT OpenAI)
 - **Embeddings**: Uses Cohere `embed-english-v3.0` (NOT OpenAI)
 
 ### Security (CRITICAL - HIGHEST PRIORITY)
