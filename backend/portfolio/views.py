@@ -3,6 +3,11 @@ from rest_framework import generics
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.permissions import AllowAny
+from rest_framework.exceptions import ValidationError
+from django.conf import settings
+from core.security import StaffOrServiceWritePermission, privileged_access
+from core.throttles import AIBurstThrottle, AIDailyThrottle, enforce_ai_budget
 
 from pgvector.django import CosineDistance
 
@@ -13,7 +18,7 @@ from groq import Groq
 from .models import RoadmapSection, LearningEntry, KnowledgeChunk, RoadmapItem
 from django.db.models import Q # Added for keyword search
 from .serializers import RoadmapSectionSerializer, LearningEntrySerializer
-from .utils.utils import smart_retrieve
+from .utils.utils import smart_retrieve, public_knowledge_chunks
 
 class RoadmapSectionListView(generics.ListAPIView):
     queryset = RoadmapSection.objects.all().prefetch_related("items")
@@ -77,14 +82,22 @@ class RoadmapProgressView(APIView):
 
 
 class RAGSearchView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [AIBurstThrottle, AIDailyThrottle]
+
     """
     POST /api/rag/search/
     Body: { "query": "...", "top_k": 5 }
     Performs semantic search using RAG
     """
     def post(self, request, *args, **kwargs):
-        query = request.data.get("query", "").strip()
+        query = request.data.get("query", "")
+        if not isinstance(query, str) or len(query) > settings.AI_MAX_INPUT_LENGTH:
+            return Response({"error": "Query must be text of at most 4000 characters."}, status=400)
+        query = query.strip()
         top_k = request.data.get("top_k", 5)
+        if type(top_k) is not int or not 1 <= top_k <= 10:
+            return Response({"error": "top_k must be an integer between 1 and 10."}, status=400)
 
         if not query:
             return Response(
@@ -102,6 +115,7 @@ class RAGSearchView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+        enforce_ai_budget()
         co_client = cohere.Client(cohere_api_key)
 
         # Generate embedding for query
@@ -114,7 +128,7 @@ class RAGSearchView(APIView):
             query_vector = embed_resp.embeddings[0]
         except Exception as e:
             return Response(
-                {"success": False, "error": f"Failed to embed query: {str(e)}"},
+                {"success": False, "error": "Embedding service unavailable."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -149,7 +163,7 @@ class RAGSearchView(APIView):
 
         except Exception as e:
             return Response(
-                {"success": False, "error": f"Search failed: {str(e)}"},
+                {"success": False, "error": "Search service unavailable."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -160,11 +174,15 @@ class LearningEntryListCreateView(generics.ListCreateAPIView):
     POST /api/roadmap/learning-entries/ - Create learning entry
     """
     serializer_class = LearningEntrySerializer
+    permission_classes = [StaffOrServiceWritePermission]
 
     def get_queryset(self):
         queryset = LearningEntry.objects.all().select_related(
             "roadmap_item", "roadmap_item__section"
         ).prefetch_related("media")
+
+        if not privileged_access(self.request):
+            queryset = queryset.filter(is_public=True)
 
         # Filter by roadmap_item if provided
         roadmap_item_id = self.request.query_params.get('roadmap_item')
@@ -172,14 +190,13 @@ class LearningEntryListCreateView(generics.ListCreateAPIView):
             queryset = queryset.filter(roadmap_item_id=roadmap_item_id)
 
         # Limit results if requested
-        limit = self.request.query_params.get('limit')
-        if limit:
-            try:
-                queryset = queryset[:int(limit)]
-            except ValueError:
-                pass
-
-        return queryset
+        try:
+            limit = int(self.request.query_params.get("limit", 100))
+        except (TypeError, ValueError):
+            raise ValidationError({"limit": "Use an integer from 1 to 100."})
+        if not 1 <= limit <= 100:
+            raise ValidationError({"limit": "Use an integer from 1 to 100."})
+        return queryset[:limit]
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -192,6 +209,9 @@ class LearningEntryListCreateView(generics.ListCreateAPIView):
         }, status=status.HTTP_201_CREATED)
 
 class AIChatView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [AIBurstThrottle, AIDailyThrottle]
+
     """
     POST /api/ai/chat/
     Body: { "question": "..." }
@@ -201,7 +221,10 @@ class AIChatView(APIView):
     """
 
     def post(self, request, *args, **kwargs):
-        question = request.data.get("question", "").strip()
+        question = request.data.get("question", "")
+        if not isinstance(question, str) or len(question) > settings.AI_MAX_INPUT_LENGTH:
+            return Response({"error": "Question must be text of at most 4000 characters."}, status=400)
+        question = question.strip()
         if not question:
             return Response(
                 {"error": "Missing 'question' field"},
@@ -220,9 +243,11 @@ class AIChatView(APIView):
             validation_resp = requests.post(
                 f"{agent_url}/api/validate", 
                 json={"text": question},
+                headers={"X-Service-Key": settings.INTERNAL_API_KEY},
                 timeout=3
             )
             
+            validation_resp.raise_for_status()
             if validation_resp.status_code == 200:
                 val_data = validation_resp.json()
                 if not val_data.get("is_safe", True):
@@ -240,9 +265,7 @@ class AIChatView(APIView):
                         status=status.HTTP_200_OK
                     )
         except Exception as e:
-            # Simple fail-open or log
-            print(f"Warning: Agent guardrail check failed: {e}")
-            pass
+            return Response({"error": "Input validation is temporarily unavailable."}, status=503)
         # ---------------------------------------------------------------
 
         # Setup clients
@@ -257,8 +280,9 @@ class AIChatView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+        enforce_ai_budget()
         co_client = cohere.Client(cohere_api_key)
-        groq_client = Groq(api_key=groq_api_key)
+        groq_client = Groq(api_key=groq_api_key, timeout=30.0, max_retries=1)
 
         rate_limited = False
         query_vector = None
@@ -332,7 +356,7 @@ class AIChatView(APIView):
                         q_obj |= Q(content__icontains=k) | Q(title__icontains=k)
                     
                     # Fetch MORE chunks to ensure we catch the 'Profile' section
-                    doc_chunks = KnowledgeChunk.objects.filter(q_obj).order_by('-id')[:10]
+                    doc_chunks = public_knowledge_chunks().filter(q_obj).order_by('-id')[:10]
                     
                     if doc_chunks.exists():
                         # KEY CHANGE: If we found direct keyword matches, we have HIGH confidence data.
@@ -396,10 +420,11 @@ class AIChatView(APIView):
                     {"role": "user", "content": user_prompt},
                 ],
                 temperature=0.3,
+                max_tokens=settings.AI_MAX_OUTPUT_TOKENS,
             )
             answer = chat_resp.choices[0].message.content
         except Exception as e:
-             return Response({"error": str(e)}, status=500)
+             return Response({"error": "AI service unavailable."}, status=503)
 
         # Generate follow-ups (simplified)
         follow_up_questions = []
@@ -491,7 +516,7 @@ Return ONLY the 3 questions, one per line, without numbering or bullet points.""
             cleaned_questions = []
             for q in questions:
                 # Remove common prefixes like "1.", "-", "*", etc.
-                q = q.lstrip('0123456789.-*• ')
+                q = q.lstrip('0123456789.-*â€¢ ')
                 if q and len(q) > 10:  # Sanity check
                     cleaned_questions.append(q)
 

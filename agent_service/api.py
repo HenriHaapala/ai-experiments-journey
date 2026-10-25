@@ -4,11 +4,14 @@ Provides REST API for interacting with the LangChain agent
 """
 import os
 import logging
+import secrets
+from uuid import uuid4
 from typing import Optional
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
@@ -26,7 +29,10 @@ logger = logging.getLogger(__name__)
 app = FastAPI(
     title="AI Portfolio Agent API",
     description="Intelligent agent for portfolio management using LangChain and MCP tools",
-    version="1.0.0"
+    version="1.0.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 # CORS configuration
@@ -38,6 +44,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def require_service_key(request, call_next):
+    if request.url.path.startswith("/api/"):
+        expected = os.getenv("INTERNAL_API_KEY", "")
+        supplied = request.headers.get("X-Service-Key", "")
+        if not expected or not supplied or not secrets.compare_digest(supplied.encode('utf-8'), expected.encode('utf-8')):
+            return JSONResponse({"detail": "Service authentication required."}, status_code=401)
+    return await call_next(request)
+
+
 # Pydantic models
 class HealthResponse(BaseModel):
     status: str
@@ -46,7 +62,7 @@ class HealthResponse(BaseModel):
     version: str
 
 class ChatRequest(BaseModel):
-    message: str = Field(..., description="User message to the agent")
+    message: str = Field(..., min_length=1, max_length=4000, description="User message to the agent")
     conversation_id: Optional[str] = Field(None, description="Optional conversation ID for context")
 
 class ChatResponse(BaseModel):
@@ -112,7 +128,7 @@ async def chat(request: ChatRequest):
         agent = get_agent()
 
         # Generate conversation ID if not provided
-        conversation_id = request.conversation_id or f"conv_{int(datetime.utcnow().timestamp())}"
+        conversation_id = request.conversation_id or f"conv_{uuid4().hex}"
 
         # Process message with agent
         result = agent.chat(request.message, conversation_id=conversation_id)
@@ -132,7 +148,7 @@ async def chat(request: ChatRequest):
 
 # Validation Endpoint
 class ValidationRequest(BaseModel):
-    text: str
+    text: str = Field(..., max_length=4000)
 
 class ValidationResponse(BaseModel):
     is_safe: bool
@@ -144,7 +160,6 @@ async def validate_prompt(request: ValidationRequest):
     Validate input text against security rules.
     """
     from guardrails_config import validate_input
-    from agent import get_agent
     
     # Use the same validation logic as the agent
     is_safe, reason = validate_input(request.text)
@@ -164,6 +179,7 @@ async def validate_prompt(request: ValidationRequest):
             backend_url = os.getenv("BACKEND_URL", "http://backend:8000")
             requests.post(
                 f"{backend_url}/api/security/audit/",
+                headers={"X-Service-Key": os.getenv("INTERNAL_API_KEY", "")},
                 json={
                     "source": "Agent Service (Validation API)",
                     "input_content": request.text,

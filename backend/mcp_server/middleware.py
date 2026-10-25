@@ -3,6 +3,7 @@ Authentication middleware for MCP SSE endpoints
 Provides API key-based authentication for external access
 """
 import logging
+from django.utils.crypto import constant_time_compare
 from django.http import JsonResponse
 from django.conf import settings
 
@@ -16,7 +17,6 @@ class MCPAuthenticationMiddleware:
     Checks for API key in:
     1. X-API-Key header
     2. Authorization: Bearer <token> header
-    3. api_key query parameter (for SSE streams)
     """
 
     def __init__(self, get_response):
@@ -54,11 +54,6 @@ class MCPAuthenticationMiddleware:
         if auth_header.startswith('Bearer '):
             return auth_header[7:]  # Remove 'Bearer ' prefix
 
-        # Check query parameter (for SSE streams)
-        api_key = request.GET.get('api_key')
-        if api_key:
-            return api_key
-
         return None
 
     def _validate_api_key(self, api_key: str) -> bool:
@@ -69,19 +64,17 @@ class MCPAuthenticationMiddleware:
         For now, we check against a setting or environment variable.
         """
         # Get valid API keys from settings
-        valid_keys = getattr(settings, 'MCP_API_KEYS', [])
+        valid_keys = list(getattr(settings, 'MCP_API_KEYS', []))
 
         # Also check MCP_API_KEY environment variable (single key)
         single_key = getattr(settings, 'MCP_API_KEY', None)
         if single_key:
             valid_keys.append(single_key)
 
-        # Allow development mode without authentication
-        if settings.DEBUG and not valid_keys:
-            logger.warning("MCP authentication bypassed in DEBUG mode with no API keys configured")
-            return True
-
-        return api_key in valid_keys
+        # Never bypass authentication, even in development or missing-key setups.
+        return bool(api_key) and any(
+            constant_time_compare(api_key, key) for key in valid_keys if key
+        )
 
     def _unauthorized_response(self, message: str):
         """Return 401 Unauthorized response"""

@@ -65,12 +65,21 @@ jobs:
           DB_PASSWORD: ${{ env.TEST_DB_PASSWORD }}
           DB_HOST: ${{ env.TEST_DB_HOST }}
           DB_PORT: ${{ env.TEST_DB_PORT }}
-          SECRET_KEY: ci-test-secret-key
+          DJANGO_SECRET_KEY: ci-test-secret-key
           DEBUG: 'True'
           COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
         run: |
           cd backend
           python manage.py migrate
+
+      - name: Security regression tests
+        env:
+          DJANGO_SETTINGS_MODULE: core.test_settings
+          DJANGO_SECRET_KEY: ci-security-regression-secret-only
+          COHERE_API_KEY: ci-placeholder-no-provider-calls
+        run: |
+          cd backend
+          pytest tests/test_security.py tests/test_api.py --override-ini DJANGO_SETTINGS_MODULE=core.test_settings -q
 
       - name: Run tests with coverage
         env:
@@ -79,7 +88,7 @@ jobs:
           DB_PASSWORD: ${{ env.TEST_DB_PASSWORD }}
           DB_HOST: ${{ env.TEST_DB_HOST }}
           DB_PORT: ${{ env.TEST_DB_PORT }}
-          SECRET_KEY: ci-test-secret-key
+          DJANGO_SECRET_KEY: ci-test-secret-key
           DEBUG: 'True'
           COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
         run: |

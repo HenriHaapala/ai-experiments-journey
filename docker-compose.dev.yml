@@ -1,27 +1,28 @@
-version: "3.9"
-
-# Development configuration with hot-reloading
-# Usage: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up -d
-
 services:
   frontend:
     command: npm run dev
+    user: root
     environment:
-      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
-      # Force polling so Next.js picks up file changes from the host volume (Docker Desktop on Windows/macOS)
-      - WATCHPACK_POLLING=true
-      - WATCHPACK_POLL_INTERVAL=1000
-      - CHOKIDAR_USEPOLLING=true
-      - NEXT_WEBPACK_USEPOLLING=1
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_USEPOLLING: "true"
     volumes:
       - ./frontend:/app
       - /app/node_modules
       - /app/.next
-
   backend:
+    command: python manage.py runserver 0.0.0.0:8000
+    environment:
+      DEBUG: "True"
+      DJANGO_ENV: development
     volumes:
       - ./backend:/app
-
   agent:
+    command: uvicorn api:app --host 0.0.0.0 --port 8001 --reload
     volumes:
       - ./agent_service:/app
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"

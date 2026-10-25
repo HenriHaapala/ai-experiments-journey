@@ -7,7 +7,7 @@ click==8.3.1
 cohere==5.20.0
 colorama==0.4.6
 distro==1.9.0
-Django==5.2.8
+Django==5.2.18
 django-cors-headers==4.9.0
 djangorestframework==3.16.1
 exceptiongroup==1.3.1
@@ -59,3 +59,7 @@ Faker==38.2.0           # Fake data generation
 
 # Code Quality & Formatting (Modern Stack - Rust-based, 10-100x faster)
 ruff==0.8.4             # Linter + formatter (replaces flake8, black, isort, pyupgrade)
+
+# Production server and shared AI usage counters
+gunicorn==26.2.0
+redis==8.1.0

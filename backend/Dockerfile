@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application code
 COPY . .
 
-# Run migrations and start server
-CMD python manage.py migrate && \
-    python manage.py populate_roadmap && \
-    python manage.py runserver 0.0.0.0:8000
+# Run as an unprivileged user under a production WSGI server.
+RUN useradd -m -u 1000 app && chown -R app:app /app
+USER app
+CMD ["gunicorn", "core.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--threads", "4", "--timeout", "90", "--access-logfile", "-"]

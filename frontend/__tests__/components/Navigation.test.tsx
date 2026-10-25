@@ -24,16 +24,16 @@ describe('Navigation', () => {
   it('renders all navigation links', () => {
     render(<Navigation />)
 
-    expect(screen.getByText('Home')).toBeInTheDocument()
-    expect(screen.getByText('Roadmap')).toBeInTheDocument()
-    expect(screen.getByText('MCP Learning Log')).toBeInTheDocument()
+    expect(screen.getAllByText('CASE FILES')[0]).toBeInTheDocument()
+    expect(screen.getAllByText('STUDIES')[0]).toBeInTheDocument()
+    expect(screen.getAllByText('MCP LEARNING LOG')[0]).toBeInTheDocument()
   })
 
   it('highlights the active page', () => {
     ;(usePathname as jest.Mock).mockReturnValue('/roadmap')
     render(<Navigation />)
 
-    const roadmapLink = screen.getByText('Roadmap')
+    const roadmapLink = screen.getAllByText('STUDIES')[0]
     expect(roadmapLink).toHaveClass('text-primary-red')
   })
 
@@ -41,17 +41,17 @@ describe('Navigation', () => {
     ;(usePathname as jest.Mock).mockReturnValue('/roadmap')
     render(<Navigation />)
 
-    const homeLink = screen.getByText('Home')
+    const homeLink = screen.getAllByText('CASE FILES')[0]
     expect(homeLink).not.toHaveClass('text-primary-red')
-    expect(homeLink).toHaveClass('text-text-light')
+    expect(homeLink).toHaveClass('text-text-gray')
   })
 
   it('has correct href attributes', () => {
     render(<Navigation />)
 
-    const homeLink = screen.getByText('Home').closest('a')
-    const roadmapLink = screen.getByText('Roadmap').closest('a')
-    const learningLink = screen.getByText('MCP Learning Log').closest('a')
+    const homeLink = screen.getAllByText('CASE FILES')[0].closest('a')
+    const roadmapLink = screen.getAllByText('STUDIES')[0].closest('a')
+    const learningLink = screen.getAllByText('MCP LEARNING LOG')[0].closest('a')
 
     expect(homeLink).toHaveAttribute('href', '/')
     expect(roadmapLink).toHaveAttribute('href', '/roadmap')

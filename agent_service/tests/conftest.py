@@ -7,10 +7,11 @@ from fastapi.testclient import TestClient
 
 
 @pytest.fixture
-def test_client():
+def test_client(monkeypatch):
     """Returns a FastAPI test client"""
     from api import app
-    return TestClient(app)
+    monkeypatch.setenv("INTERNAL_API_KEY", "test-only-service-key")
+    return TestClient(app, headers={"X-Service-Key": "test-only-service-key"})
 
 
 @pytest.fixture

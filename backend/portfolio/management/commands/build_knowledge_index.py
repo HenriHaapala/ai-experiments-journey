@@ -170,7 +170,7 @@ class Command(BaseCommand):
 
                 # 3) Index site content
         self.stdout.write(self.style.SUCCESS("Indexing site content."))
-        for sc in SiteContent.objects.all():
+        for sc in SiteContent.objects.filter(is_published=True):
             body = getattr(sc, "body", None)
             if body is None:
                 body = getattr(sc, "content", "")

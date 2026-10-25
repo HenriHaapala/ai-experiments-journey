@@ -73,8 +73,11 @@ class TestLearningEntryAPI:
         assert response.status_code == status.HTTP_200_OK
         assert len(response.data) == 0  # Private entry not included
 
-    def test_create_learning_entry(self, api_client, roadmap_item):
+    def test_create_learning_entry(self, api_client, roadmap_item, authenticated_user):
         """Test POST /api/roadmap/learning-entries/"""
+        authenticated_user.is_staff = True
+        authenticated_user.save()
+        api_client.force_authenticate(user=authenticated_user)
         url = "/api/roadmap/learning-entries/"
         data = {
             "roadmap_item": roadmap_item.id,

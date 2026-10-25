@@ -1,9 +1,19 @@
 from typing import Any, Dict, List, Tuple, Optional
 
-from django.db.models import F
+from django.db.models import F, Q
 from pgvector.django import CosineDistance
 
-from ..models import KnowledgeChunk
+from ..models import KnowledgeChunk, LearningEntry, SiteContent
+
+
+def public_knowledge_chunks():
+    # Enforce visibility at read time, including stale indexed content.
+    return KnowledgeChunk.objects.exclude(
+        Q(source_type="learning_entry") & ~Q(source_id__in=LearningEntry.objects.filter(is_public=True).values("id"))
+    ).exclude(
+        Q(source_type="site_content") & ~Q(source_id__in=SiteContent.objects.filter(is_published=True).values("id"))
+    )
+
 
 
 def smart_retrieve(
@@ -31,7 +41,7 @@ def smart_retrieve(
         document_id: optional DocumentUpload.id (only chunks from that doc)
     """
 
-    qs = KnowledgeChunk.objects.all()
+    qs = public_knowledge_chunks()
 
     # Optional filters (but they must NEVER silently kill everything)
     if source_types:

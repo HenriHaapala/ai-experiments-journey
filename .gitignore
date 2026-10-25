@@ -111,3 +111,15 @@ coverage/
 htmlcov/
 .coverage
 *.cover
+
+# Private security deployment staging and environment backups
+.security-work/
+.env.save
+.security-releases/
+.security-backups/
+
+# Python bytecode in the agent service and local assistant settings
+agent_service/__pycache__/
+**/__pycache__/
+*.pyc
+.claude/settings.local.json

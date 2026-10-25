@@ -23,10 +23,27 @@ DOCS_ROOT = os.path.join(BASE_DIR, "docs")
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', 'django-insecure-CHANGE-THIS-IN-PRODUCTION')
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY or SECRET_KEY.startswith("django-insecure"):
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("Set a unique DJANGO_SECRET_KEY before starting Django.")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv('DEBUG', 'False') == 'True'
+DEBUG = os.getenv("DEBUG", "False").lower() == "true"
+IS_PRODUCTION = os.getenv("DJANGO_ENV", "development") == "production"
+if IS_PRODUCTION and DEBUG:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("DEBUG must be disabled in production.")
+SESSION_COOKIE_SECURE = IS_PRODUCTION
+CSRF_COOKIE_SECURE = IS_PRODUCTION
+CSRF_TRUSTED_ORIGINS = [v.strip() for v in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if v.strip()]
+# Production binds to localhost and nginx overwrites this header.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if IS_PRODUCTION else None
+SECURE_HSTS_SECONDS = 3600 if IS_PRODUCTION else 0
+# nginx redirects HTTPS; service-to-service HTTP remains private.
+SECURE_SSL_REDIRECT = False
+DATA_UPLOAD_MAX_MEMORY_SIZE = 65536
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,backend').split(',')
 
@@ -147,4 +164,32 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # MCP Server Configuration
 MCP_API_KEY = os.getenv('MCP_API_KEY', None)
-MCP_API_KEYS = os.getenv('MCP_API_KEYS', '').split(',') if os.getenv('MCP_API_KEYS') else []
+MCP_API_KEYS = [k.strip() for k in os.getenv("MCP_API_KEYS", "").split(",") if k.strip()]
+INTERNAL_API_KEY = os.getenv("INTERNAL_API_KEY", "")
+if IS_PRODUCTION and not INTERNAL_API_KEY:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("INTERNAL_API_KEY is required in production.")
+
+CACHE_URL = os.getenv("CACHE_URL", "")
+if IS_PRODUCTION and not CACHE_URL:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("CACHE_URL is required for shared production AI limits.")
+CACHES = {"default": (
+    {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": CACHE_URL}
+    if CACHE_URL else {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
+)}
+AI_MAX_INPUT_LENGTH = 4000
+AI_MAX_OUTPUT_TOKENS = 1024
+AI_DAILY_REQUEST_LIMIT = int(os.getenv("AI_DAILY_REQUEST_LIMIT", "500"))
+if AI_DAILY_REQUEST_LIMIT < 1:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("AI_DAILY_REQUEST_LIMIT must be positive.")
+REST_FRAMEWORK = {
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticatedOrReadOnly"],
+    "DEFAULT_THROTTLE_RATES": {
+        "ai_burst": os.getenv("AI_BURST_RATE", "6/min"),
+        "ai_daily": os.getenv("AI_DAILY_RATE", "50/day"),
+    },
+    # nginx replaces X-Forwarded-For with the actual client address.
+    "NUM_PROXIES": 1 if IS_PRODUCTION else 0,
+}

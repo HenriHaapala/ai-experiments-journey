@@ -15,6 +15,7 @@ from portfolio.models import RoadmapSection, RoadmapItem, LearningEntry, Knowled
 from django.db.models import Q, Count, F
 from pgvector.django import CosineDistance
 import cohere
+from core.throttles import reserve_ai_request
 
 
 def generate_embedding(text: str) -> list[float]:
@@ -107,6 +108,13 @@ def handle_search_knowledge(arguments: dict) -> dict:
     if not query:
         return {"success": False, "error": "Query is required"}
     
+    if not isinstance(query, str) or len(query) > 4000:
+        return {"success": False, "error": "Query must be text of at most 4000 characters."}
+    if type(top_k) is not int or not 1 <= top_k <= 10:
+        return {"success": False, "error": "top_k must be from 1 to 10."}
+    if not reserve_ai_request():
+        return {"success": False, "error": "Daily AI request limit reached."}
+
     # Generate query embedding
     query_vector = generate_embedding(query)
     
@@ -119,7 +127,7 @@ def handle_search_knowledge(arguments: dict) -> dict:
     
     # Perform vector similarity search (distance -> lower is better, so we negate for ordering)
     chunks = KnowledgeChunk.objects.annotate(
-        distance=CosineDistance(F('embedding'), query_vector)
+        distance=CosineDistance(F('vector'), query_vector)
     ).order_by('distance')[:top_k]
     
     results = []

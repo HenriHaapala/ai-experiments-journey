@@ -36,7 +36,10 @@ class MCPToolExecutor:
             backend_url: URL of the Django backend service
         """
         self.backend_url = backend_url
-        self.client = httpx.Client(timeout=30.0)
+        self.client = httpx.Client(
+            timeout=30.0,
+            headers={"X-Service-Key": os.getenv("INTERNAL_API_KEY", "")},
+        )
         logger.info(f"MCPToolExecutor initialized with backend: {backend_url}")
 
     def _call_backend(self, endpoint: str, method: str = "GET", data: Optional[Dict] = None) -> Dict[str, Any]:

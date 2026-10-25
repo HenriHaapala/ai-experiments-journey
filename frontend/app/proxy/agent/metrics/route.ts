@@ -14,6 +14,7 @@ export async function GET() {
                 'Content-Type': 'application/json',
             },
             cache: 'no-store', // Don't cache real-time metrics
+            signal: AbortSignal.timeout(5000),
         });
 
         if (!res.ok) {

@@ -37,7 +37,7 @@ class ConversationMemory:
             )
             # Test connection
             self.redis_client.ping()
-            logger.info(f"Connected to Redis at {self.redis_url}")
+            logger.info("Connected to Redis conversation storage")
         except RedisError as e:
             logger.error(f"Failed to connect to Redis: {e}")
             # Fallback to in-memory storage

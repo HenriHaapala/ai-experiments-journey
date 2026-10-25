@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -8,44 +6,55 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-ai_portfolio_dev}
       POSTGRES_USER: ${DB_USER:-ai_portfolio_user}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${DB_USER:-ai_portfolio_user}" ]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-ai_portfolio_user}"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   backend:
+    image: aiportfolio-backend:latest
     build: ./backend
     container_name: aiportfolio-backend
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
-      - DEBUG=True
-      - DB_NAME=${DB_NAME:-ai_portfolio_dev}
-      - DB_USER=${DB_USER:-ai_portfolio_user}
-      - DB_PASSWORD=${DB_PASSWORD}
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - COHERE_API_KEY=${COHERE_API_KEY}
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY}
-      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1},backend
-      - COHERE_EMBED_MODEL=embed-english-v3.0
-      - GROQ_MODEL=openai/gpt-oss-120b
-      - GITHUB_WEBHOOK_SECRET=${AI_PORTFOLIO_WEBHOOK_SECRET}
+      DEBUG: "False"
+      DJANGO_ENV: production
+      DB_NAME: ${DB_NAME:-ai_portfolio_dev}
+      DB_USER: ${DB_USER:-ai_portfolio_user}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      COHERE_API_KEY: ${COHERE_API_KEY}
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1},backend
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
+      COHERE_EMBED_MODEL: embed-english-v3.0
+      GROQ_MODEL: openai/gpt-oss-120b
+      GITHUB_WEBHOOK_SECRET: ${AI_PORTFOLIO_WEBHOOK_SECRET:-}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY}
+      MCP_API_KEY: ${MCP_API_KEY:-}
+      MCP_API_KEYS: ${MCP_API_KEYS:-}
+      CACHE_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/1
+      AI_BURST_RATE: ${AI_BURST_RATE:-6/min}
+      AI_DAILY_RATE: ${AI_DAILY_RATE:-50/day}
+      AI_DAILY_REQUEST_LIMIT: ${AI_DAILY_REQUEST_LIMIT:-500}
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     volumes:
-      - ./backend:/app
+      - ./backend/staticfiles:/app/staticfiles
 
   frontend:
+    image: aiportfolio-frontend:latest
     build:
       context: ./frontend
       args:
@@ -53,57 +62,56 @@ services:
     container_name: aiportfolio-frontend
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
     depends_on:
       - backend
-    volumes:
-      - ./frontend:/app
-    command: sh -c "rm -rf node_modules .next && npm ci && npm run build && npm start"
 
   adminer:
     image: adminer
     container_name: aiportfolio-adminer
     restart: unless-stopped
+    profiles: ["tools"]
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       - postgres
 
   redis:
     image: redis:7-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
     container_name: aiportfolio-redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping"]
       interval: 10s
       timeout: 3s
       retries: 5
 
   agent:
+    image: aiportfolio-agent:latest
     build: ./agent_service
     container_name: aiportfolio-agent
     restart: unless-stopped
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     environment:
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - BACKEND_URL=http://backend:8000
-      - REDIS_URL=redis://redis:6379
-      - USE_MOCK_BACKEND=false
-      - COHERE_API_KEY=${COHERE_API_KEY}
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      BACKEND_URL: http://backend:8000
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0
+      USE_MOCK_BACKEND: "false"
+      COHERE_API_KEY: ${COHERE_API_KEY}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY}
     depends_on:
       backend:
         condition: service_started
       redis:
         condition: service_healthy
-    volumes:
-      - ./agent_service:/app
 
 volumes:
   postgres_data:

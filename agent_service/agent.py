@@ -58,7 +58,10 @@ class PortfolioAgent:
         self.llm = ChatGroq(
             api_key=self.groq_api_key,
             model_name=self.model_name,
-            temperature=self.temperature
+            temperature=self.temperature,
+            max_tokens=1024,
+            timeout=30,
+            max_retries=1,
         )
         logger.info(f"Initialized Groq LLM: {self.model_name}")
 
@@ -160,6 +163,7 @@ Thought: {agent_scratchpad}
                     backend_url = os.getenv("BACKEND_URL", "http://backend:8000")
                     response = requests.post(
                         f"{backend_url}/api/security/audit/",
+                        headers={"X-Service-Key": os.getenv("INTERNAL_API_KEY", "")},
                         json={
                             "source": "Agent",
                             "input_content": message,

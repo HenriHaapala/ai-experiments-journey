@@ -1,4 +1,4 @@
-FROM node:20-slim
+FROM node:24-slim
 
 WORKDIR /app
 
@@ -18,4 +18,6 @@ RUN npm run build
 
 # Expose port and start
 EXPOSE 3000
+RUN chown -R node:node /app
+USER node
 CMD ["npm", "start"]

@@ -233,3 +233,18 @@ When complete, you should have:
 - MCP tools are HTTP-accessible and working
 - Redis is running for background tasks
 - Just need to build the automation layer on top!
+
+---
+
+### 6. Zero-Downtime Deployments
+**Goal**: Prevent 502 Bad Gateway errors during GitHub Actions deployments.
+
+**What to Build:**
+- Update deployment script/GitHub action to use Docker Swarm or a blue-green deployment strategy.
+- Modify Nginx configuration to reload seamlessly without dropping active connections.
+- Ensure health checks pass before routing traffic to the newly built container (`docker-compose up -d --no-deps --build <service_name>`).
+
+**Implementation Tasks:**
+- [ ] Research best practices for zero-downtime Docker Compose deployments on a single node.
+- [ ] Update `.github/workflows/deploy.yml` or the deployment script to support rolling updates.
+- [ ] Implement Nginx upstream reloading.
