@@ -3,6 +3,7 @@
 import django.db.models.deletion
 import pgvector.django.vector
 from django.db import migrations, models
+from pgvector.django import VectorExtension
 
 
 class Migration(migrations.Migration):
@@ -12,6 +13,9 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        # The vector type must exist before any VectorField table is created,
+        # including in fresh test databases.
+        VectorExtension(),
         migrations.CreateModel(
             name='Embedding',
             fields=[
