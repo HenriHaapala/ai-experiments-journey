@@ -179,7 +179,7 @@ CACHES = {"default": (
     if CACHE_URL else {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
 )}
 AI_MAX_INPUT_LENGTH = 4000
-AI_MAX_OUTPUT_TOKENS = 1024
+AI_MAX_OUTPUT_TOKENS = 600
 AI_DAILY_REQUEST_LIMIT = int(os.getenv("AI_DAILY_REQUEST_LIMIT", "500"))
 if AI_DAILY_REQUEST_LIMIT < 1:
     from django.core.exceptions import ImproperlyConfigured
