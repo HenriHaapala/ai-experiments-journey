@@ -237,4 +237,4 @@ All modern tools are **Rust-based** for maximum performance.
 
 For more details:
 - [SECURITY_SETUP.md](SECURITY_SETUP.md) - Security tools documentation
-- [CLAUDE.md](CLAUDE.md) - Full project documentation
+- [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) - System map

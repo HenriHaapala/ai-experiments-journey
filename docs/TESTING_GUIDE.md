@@ -283,7 +283,7 @@ docker-compose up -d
 4. 🔲 Add integration tests with MSW (Mock Service Worker)
 
 ### Long Term (1-2 months)
-1. 🔲 E2E tests with Playwright (see [CLAUDE.md](CLAUDE.md) for implementation plan)
+1. 🔲 E2E tests with Playwright (old plan: [archive/OLD_PROJECT_NOTES.md](archive/OLD_PROJECT_NOTES.md))
 2. 🔲 Visual regression tests
 3. 🔲 Performance testing (load tests with k6)
 4. 🔲 Accessibility testing (axe-core)
@@ -300,8 +300,8 @@ docker-compose up -d
   - [Docker Compose Testing](https://docs.docker.com/compose/reference/)
 
 - **Project Documentation**:
-  - [CLAUDE.md](CLAUDE.md) - Main project documentation
-  - [TESTING_TODO.md](TESTING_TODO.md) - Original testing plan
+  - [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) - System map
+  - [archive/TESTING_TODO.md](archive/TESTING_TODO.md) - Original testing plan
   - [CI_CD_SETUP.md](CI_CD_SETUP.md) - CI/CD configuration guide
 
 ---

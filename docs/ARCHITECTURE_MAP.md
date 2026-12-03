@@ -1,179 +1,91 @@
-# System Architecture & Component Map
+# Architecture map
 
-This document outlines the architecture, file connections, and functional flow of the AI Portfolio Project.
+How the system works today. Read the part you are changing. Update this file in the same change when structure or flows change.
 
-## 1. Directory Structure
+## Services (docker-compose.yml)
 
-```text
-ai-portfolio/
-|-- agent_service/         # FastAPI LangChain server
-|   |-- api.py             # Agent API routing & endpoints
-|   |-- agent.py           # Core LangChain implementation
-|   |-- guardrails_config.py # Security validation logic
-|   |-- mcp_tools.py       # MCP Tool declarations for the agent
-|   \-- metrics            # Evaluation and metrics logic
-|
-|-- backend/               # Django API server
-|   |-- core/              # Main Django project config & routing
-|   |-- portfolio/         # Business logic (Roadmap, RAG, Logging)
-|   |   |-- models.py      # Relational DB models
-|   |   \-- utils/         # Helper functions (doc_loader, pgvector prep)
-|   \-- mcp_server/        # MCP Protocol WebSocket/SSE handlers
-|
-|-- frontend/              # Next.js Presentation
-|   |-- app/               # Next.js App Router (Pages)
-|   |   |-- components/    # Reusable React components (UI, ChatWidget)
-|   |   |-- learning/      # Learning Log views
-|   |   |-- roadmap/       # Roadmap milestone views
-|   |   \-- proxy/         # API routes bridging CORS to agent metrics
-|   \-- public/            # Static assets
-|
-\-- docs/                  # Project Documentation (Markdown)
-    |-- ARCHITECTURE_MAP.md
-    \-- ...                # Setup, CI/CD, and Deployment guides
-```
+| Service | Port (localhost) | Code | Notes |
+|---|---|---|---|
+| postgres | internal | — | pgvector/pg16 |
+| backend | 8000 | `backend/` | Django + DRF |
+| agent | 8001 | `agent_service/` | FastAPI; every request needs `X-Service-Key` |
+| frontend | 3000 | `frontend/` | Next.js App Router |
+| redis | internal | — | |
+| adminer | 8080 | — | DB admin UI |
 
+Service-to-service auth: `X-Service-Key` = `INTERNAL_API_KEY` (both directions).
+Env keys: `.env.example`. Never commit real values.
 
-## 2. High-Level System Architecture
+## Data (backend/portfolio/models.py)
 
-This diagram shows the structural relationship and network communication between the main containers/services.
+- `RoadmapSection` → many `RoadmapItem` (a "topic").
+- `LearningEntry`: one learning-log post. `roadmap_item` (nullable FK = topic), `areas` (list).
+- `KnowledgeChunk` + `KnowledgeSource`: Cohere embeddings in pgvector. `source_type` is `roadmap_item`, a learning entry, or site content.
+- `SiteContent`, `DocumentUpload`, `Media`, `Embedding`: content and uploads feeding the index.
+- `SecurityAudit`: blocked or suspicious prompts.
 
-```mermaid
-graph TB
-    %% Styling
-    classDef frontend fill:#1e40af,stroke:#1e3a8a,stroke-width:2px,color:#fff
-    classDef backend fill:#166534,stroke:#14532d,stroke-width:2px,color:#fff
-    classDef agent fill:#0f766e,stroke:#115e59,stroke-width:2px,color:#fff
-    classDef database fill:#b45309,stroke:#92400e,stroke-width:2px,color:#fff
-    classDef external fill:#4b5563,stroke:#374151,stroke-width:2px,color:#fff
+Index commands (`backend/portfolio/management/commands/`): `build_knowledge_index`, `generate_embeddings`, `populate_roadmap`, `update_roadmap_descriptions`, `relink_learning_topics`.
 
-    %% Components
-    subgraph Frontend [<b>Next.js Frontend (Port 3000)</b>]
-        UI([Pages / UI Components])
-        ChatWidget([AI Chat Interface])
-        MetricsWidget([Neural Health Widget])
-        NextProxy(Next.js Proxy Routes)
-    end
-    class Frontend,UI,ChatWidget,MetricsWidget,NextProxy frontend
+## Backend API (backend/core/urls.py)
 
-    subgraph Backend [<b>Django Backend (Port 8000)</b>]
-        DjangoAPI(Django REST API)
-        MCP(MCP Server Endpoint)
-        SecurityAudit([Security Audit Logger])
-    end
-    class Backend,DjangoAPI,MCP,SecurityAudit backend
+| Path | View | Used by |
+|---|---|---|
+| `/api/health/` | `core/views.py` | frontend, monitoring |
+| `/api/roadmap/sections/` | `RoadmapSectionListView` | `/roadmap`, agent `get_roadmap` |
+| `/api/roadmap/progress/` | `RoadmapProgressView` | agent `get_progress_stats` |
+| `/api/roadmap/learning-entries/` | `LearningEntryListCreateView` | agent `get_learning_entries`, `add_learning_entry` |
+| `/api/learning/public/` | `PublicLearningEntryListView` | `/`, `/learning` |
+| `/api/rag/search/` | `RAGSearchView` | agent `search_knowledge` |
+| `/api/ai/chat/` | `AIChatView` | site chat on `/` |
+| `/api/security/audit/` | `LogSecurityEventView` | agent guardrails |
+| `/api/mcp/sse/`, `/api/mcp/stream/` | `mcp_server/transports.py` | external MCP clients (JSON-RPC / SSE) |
+| `/api/automation/github-webhook/` | `automation/github_webhook.py` | GitHub |
 
-    subgraph Agent [<b>FastAPI Agent (Port 8001)</b>]
-        Langchain(LangChain Orchestrator)
-        Guardrails(Security Guardrails)
-        MCPTools(MCP Tool Executor)
-        MetricsAPI(Metrics API)
-    end
-    class Agent,Langchain,Guardrails,MCPTools,MetricsAPI agent
+## MCP tools
 
-    subgraph Data [<b>PostgreSQL (Port 5432)</b>]
-        RelationalDB[(Relational DB)]
-        VectorDB[(pgvector Embeddings)]
-    end
-    class Data,RelationalDB,VectorDB database
+Defined once in `backend/mcp_server/tools.py` (schemas) + `handlers.py` (logic) for external MCP clients.
+The agent does **not** use `/api/mcp/`: `agent_service/mcp_tools.py: MCPToolExecutor` calls the REST endpoints above with the same tool names. Change a tool → check both.
 
-    LLM((LLM Provider HTTP API))
-    class LLM external
+## Flow 1: GitHub activity → learning log
 
-    %% Connections
-    UI ==>|REST requests for Roadmap/Logs| DjangoAPI
-    ChatWidget ==>|POST /api/ai/chat/| DjangoAPI
-    MetricsWidget -.->|Fetch stats| NextProxy
-    NextProxy ==>|GET /metrics| MetricsAPI
-    
-    DjangoAPI ==>|POST /api/chat| Langchain
-    Langchain ==>|Text Validation| Guardrails
-    Guardrails -.->|Logs Violation POST| SecurityAudit
-    
-    Langchain ==>|Creates Prompt| LLM
-    Langchain <==>|MCP Protocol JSON-RPC| MCP
-    MCPTools --> MCP
-    
-    DjangoAPI <==> RelationalDB
-    DjangoAPI <==> VectorDB
-    SecurityAudit --> RelationalDB
-```
+1. `automation/github_webhook.py`: verify HMAC signature.
+2. `automation/parsers.py`: parse push/PR, drop noise files, mark housekeeping-only events as skipped. `areas.py` maps paths → areas.
+3. `automation/tasks.py: forward_events_to_agent`: skip duplicate deliveries (marker in content), POST each event to agent `/api/learning/github-event`. Agent failure → `AgentUnavailable` → webhook returns error so GitHub shows it and can redeliver.
+4. `agent_service/learning_logger.py: LearningLogger.process`:
+   `get_roadmap` (topic list) → `search_knowledge(source_type="roadmap_item")` (candidates) → LLM picks summary + topic → accept only if confidence ≥ 0.6 → `add_learning_entry`.
+   LLM failure → entry saved without topic, with a warning.
+5. `frontend/app/learning/page.tsx` links a topic to `/roadmap#topic-<id>`; `roadmap/page.tsx` scrolls to it.
 
-## 3. Core AI Interaction Flow (Sequence)
+Payload contract: `contracts/github_event.json` (tested on both sides).
 
-This sequence diagram breaks down exactly what happens chronologically when a user interacts with the AI Chat. It visualizes the step-by-step connections.
+## Flow 2: site chat (/)
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    participant Frontend as Next.js Frontend
-    participant Backend as Django API
-    participant Agent as FastAPI Agent
-    participant DB as Postgres/pgvector
-    participant LLM as External LLM (e.g. OpenAI)
-    
-    User->>Frontend: Types message in Chat Interface
-    Frontend->>Backend: POST /api/ai/chat/
-    Backend->>Agent: POST /api/chat (Proxies Request)
-    
-    Note over Agent: Text Analysis Phase
-    Agent->>Agent: Run Guardrails validation
-    
-    alt Prompt is Unsafe (Jailbreak detected)
-        Agent->>Backend: POST /api/security/audit/ (Log infraction)
-        Backend->>DB: Save Security Event
-        Agent-->>Backend: Return Safety Error 400
-        Backend-->>Frontend: Return Error to UI
-    else Prompt is Safe
-        Note over Agent,LLM: Reasoning Phase
-        Agent->>LLM: Send Initial Prompt
-        LLM-->>Agent: Request Tool Execution (e.g. `search_knowledge`)
-        
-        Note over Agent,Backend: MCP Tool Execution Phase
-        Agent->>Backend: HTTP POST /api/mcp/ execution payload
-        Backend->>DB: Perform pgvector semantic search
-        DB-->>Backend: Return relevant text chunks
-        Backend-->>Agent: Return tool results context
-        
-        Agent->>LLM: Provide context from backend tools
-        LLM-->>Agent: Final synthesized response
-        
-        Note over Agent,Frontend: Resolution 
-        Agent-->>Backend: Return Response payload
-        Backend-->>Frontend: Render AI message in Chat View
-        Frontend-->>User: Display AI message
-    end
-```
+1. `frontend/app/page.tsx` → POST `/api/ai/chat/`.
+2. `AIChatView`: agent `/api/validate` (guardrails; agent down → 503) → Cohere embed → pgvector search → **Groq called in Django** → answer.
+3. Known gap: should move to the agent (`/api/chat`, `agent.py: PortfolioAgent`), which already has tools, memory and guardrails.
 
+## Agent service files
 
-## 4. Service Explanations & Key Files
+- `api.py`: endpoints `/health`, `/api/chat`, `/api/validate`, `/api/tools`, `/api/tools/execute`, `/api/learning/github-event`, `/metrics`; service-key middleware.
+- `agent.py`: `PortfolioAgent` (LangChain + `ChatGroq`, model `openai/gpt-oss-120b`).
+- `mcp_tools.py`: tool executor + LangChain tool wrappers. `USE_MOCK` → `mock_backend.py`.
+- `learning_logger.py`: Flow 1 topic decision. `prompts.py`, `memory.py`, `guardrails_config.py`.
 
-> [!IMPORTANT]
-> **Strict Architectural Boundaries:** 
-> - **LLM Isolation:** Never add heavy LLM orchestration logic to the Django backend. All LangChain operations must remain inside the FastAPI Agent.
-> - **Data Access:** The Agent Service must never query PostgreSQL directly. It must fetch data by executing MCP Tools that route through the Django API.
+## Frontend files
 
-### Frontend (`c:\ai-portfolio\frontend`)
-The presentation layer built with **Next.js**. It serves as the main interaction point for the user.
-- **[`app/page.tsx`](file:///c:/ai-portfolio/frontend/app/page.tsx)**: Main landing page housing the AI Chat interface.
-- **[`app/roadmap/page.tsx`](file:///c:/ai-portfolio/frontend/app/roadmap/page.tsx)**, **[`app/learning/page.tsx`](file:///c:/ai-portfolio/frontend/app/learning/page.tsx)**: Standard React views connecting directly to the Django API.
-- **[`app/components/NeuralHealthWidget.tsx`](file:///c:/ai-portfolio/frontend/app/components/NeuralHealthWidget.tsx)**: Dedicated component visualizing agent performance metrics.
-- **[`app/proxy/agent/metrics/route.ts`](file:///c:/ai-portfolio/frontend/app/proxy/agent/metrics/route.ts)**: API proxy resolving CORS gaps between Next.js and the internal Agent service port.
+- `app/page.tsx`: home + chat. `app/learning/page.tsx`, `app/roadmap/page.tsx`.
+- `app/proxy/agent/metrics/route.ts`: server-side proxy to agent `/metrics` (`AGENT_INTERNAL_URL`), used by `NeuralHealthWidget`.
+- `app/components/`: layout, UI, background effects.
+- Backend URL: `NEXT_PUBLIC_API_BASE_URL`.
 
-### Backend (`c:\ai-portfolio\backend`)
-The core application server using **Django** and **Django REST Framework**. Unifies models and security logic.
-- **[`core/urls.py`](file:///c:/ai-portfolio/backend/core/urls.py)**: Central routing (`/api/health/`, `/api/`, `/api/mcp/`).
-- **[`portfolio/urls.py`](file:///c:/ai-portfolio/backend/portfolio/urls.py)**: API views handling frontend data requests.
-- **[`mcp_server/urls.py`](file:///c:/ai-portfolio/backend/mcp_server/urls.py)**: Registers Model Context Protocol (MCP) endpoints for internal agent tool execution.
-- **[`portfolio/utils/doc_loader.py`](file:///c:/ai-portfolio/backend/portfolio/utils/doc_loader.py)**: Script to embed documentation text into `pgvector` chunks.
+## Quality gates
 
-### Agent Service (`c:\ai-portfolio\agent_service`)
-An independent microservice built with **FastAPI**, isolating heavy LLM interactions from the backend.
-- **[`api.py`](file:///c:/ai-portfolio/agent_service/api.py)**: Web socket and REST APIs for the agent (`/api/chat`, `/api/tools/execute`, `/metrics`).
-- **[`agent.py`](file:///c:/ai-portfolio/agent_service/agent.py)**: The **LangChain** logic that establishes reasoning paths.
-- **[`guardrails_config.py`](file:///c:/ai-portfolio/agent_service/guardrails_config.py)**: Input sanitization and jailbreak defense configurations before sending anything to an LLM.
+- Pre-commit (`lefthook.yml`): gitleaks, biome, ruff format + check. Pre-push: backend pytest, gitleaks.
+- CI (`.github/workflows/ci.yml`): backend tests (Postgres), agent tests, frontend build + jest, bandit/safety/npm audit, Docker build, lint.
+- Deploy: `.github/workflows/deploy.yml`, steps in `.agents/workflows/deploy.md`.
 
-### Database (`PostgreSQL Cluster`)
-- **Relational Tables**: Accessed natively by Django ORM (Stores `LearningEntry`, `SecurityAuditLog`).
-- **`pgvector` Extension**: Dedicated vectors for fast similarity calculation inside the portfolio knowledge base.
+## Other docs
+
+- `docs/API_CONTRACTS.md`, `docs/DATABASE_SCHEMA.md`: detail on payloads and RAG tables.
+- `docs/TECH_STACK_AND_CONVENTIONS.md`: style conventions.
+- `docs/archive/`: old status notes. History only; may be wrong.

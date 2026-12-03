@@ -427,4 +427,4 @@ After setting up security scanning:
 
 ---
 
-**For questions or issues, see the main [CLAUDE.md](CLAUDE.md) documentation.**
+**For questions or issues, see [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md).**

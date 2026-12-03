@@ -69,7 +69,7 @@
 - **Status**: ✅ **DONE**
 - **Current Implementation**:
     - Dockerized setup (`Dockerfile`, `docker-compose`).
-    - Cloud deployment documentation (`DEPLOYMENT_SUCCESS.md`).
+    - Cloud deployment documentation (`archive/DEPLOYMENT_SUCCESS.md`).
     - Backend API (Django/FastAPI mix).
 - **Showcase**:
     - The "System Status" badge in the header is a good start.
