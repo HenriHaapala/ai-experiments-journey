@@ -53,6 +53,7 @@ frontend/.next/
 frontend/.turbo/
 frontend/.cache/
 frontend/out/
+*.tsbuildinfo
 
 # Root node_modules (for Lefthook, Biome, etc.)
 node_modules/
