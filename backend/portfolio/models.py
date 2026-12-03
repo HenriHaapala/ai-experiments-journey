@@ -43,6 +43,18 @@ class RoadmapItem(models.Model):
 
 
 class LearningEntry(models.Model):
+    class Area(models.TextChoices):
+        """Broad project areas shown as tags; the value is also the display label."""
+
+        FRONTEND = "Frontend", "Frontend"
+        BACKEND = "Backend", "Backend"
+        AI = "AI", "AI"
+        RAG = "RAG", "RAG"
+        MCP = "MCP", "MCP"
+        TESTS = "Tests", "Tests"
+        CONFIG = "Config", "Config"
+        DOCS = "Docs", "Docs"
+
     roadmap_item = models.ForeignKey(
         RoadmapItem,
         on_delete=models.SET_NULL,
@@ -52,6 +64,7 @@ class LearningEntry(models.Model):
     )
     title = models.CharField(max_length=255)
     content = models.TextField()  # markdown / notes / description of what you did
+    areas = models.JSONField(default=list, blank=True)  # LearningEntry.Area values
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     is_public = models.BooleanField(default=True)

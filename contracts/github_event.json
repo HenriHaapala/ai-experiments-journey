@@ -1,0 +1,12 @@
+{
+  "event_type": "push",
+  "headlines": ["feat: add pgvector search"],
+  "commit_messages": ["feat: add pgvector search"],
+  "description": "",
+  "labels": [],
+  "files": ["backend/rag.py"],
+  "areas": ["Backend"],
+  "dedup_marker": "GitHub Delivery ID: d1",
+  "is_public": true,
+  "save": true
+}

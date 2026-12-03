@@ -46,6 +46,11 @@ TOOLS = [
                     "type": "integer",
                     "description": "Number of results",
                     "default": 5
+                },
+                "source_type": {
+                    "type": "string",
+                    "enum": ["learning_entry", "roadmap_item", "site_content", "document"],
+                    "description": "Optional: only search this kind of knowledge (e.g. roadmap_item for roadmap topics)"
                 }
             },
             "required": ["query"]
@@ -68,6 +73,14 @@ TOOLS = [
                 "roadmap_item_id": {
                     "type": "integer",
                     "description": "Optional: associate with a roadmap item"
+                },
+                "areas": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["Frontend", "Backend", "AI", "RAG", "MCP", "Tests", "Config", "Docs"]
+                    },
+                    "description": "Optional: project areas the work touched, shown as tags"
                 },
                 "is_public": {
                     "type": "boolean",

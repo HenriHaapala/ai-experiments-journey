@@ -17,7 +17,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from .parsers import parse_push_event, parse_pull_request_event
-from .tasks import create_learning_entries_from_events
+from .tasks import AgentUnavailable, forward_events_to_agent
 
 logger = logging.getLogger(__name__)
 
@@ -73,18 +73,7 @@ class GitHubWebhookView(APIView):
             return JsonResponse({"success": True, "message": "pong"})
 
         if event_type == "push":
-            parsed_entries = parse_push_event(payload, delivery_id=delivery_id)
-            result = create_learning_entries_from_events(parsed_entries, delivery_id=delivery_id)
-            return JsonResponse(
-                {
-                    "success": True,
-                    "message": "Processed push event",
-                    "created": result.get("created", 0),
-                    "skipped": result.get("skipped", 0),
-                    "roadmap_item_id": result.get("roadmap_item_id"),
-                },
-                status=status.HTTP_201_CREATED if result.get("created") else status.HTTP_200_OK,
-            )
+            return self._process(event_type, parse_push_event(payload, delivery_id=delivery_id), delivery_id)
 
         if event_type == "pull_request":
             parsed_entries = parse_pull_request_event(payload, delivery_id=delivery_id)
@@ -93,19 +82,24 @@ class GitHubWebhookView(APIView):
                     {"success": True, "message": "Ignored pull_request action"},
                     status=status.HTTP_200_OK,
                 )
-            result = create_learning_entries_from_events(parsed_entries, delivery_id=delivery_id)
-            return JsonResponse(
-                {
-                    "success": True,
-                    "message": "Processed pull_request event",
-                    "created": result.get("created", 0),
-                    "skipped": result.get("skipped", 0),
-                    "roadmap_item_id": result.get("roadmap_item_id"),
-                },
-                status=status.HTTP_201_CREATED if result.get("created") else status.HTTP_200_OK,
-            )
+            return self._process(event_type, parsed_entries, delivery_id)
 
         return JsonResponse(
             {"success": True, "message": f"Ignored unsupported event '{event_type}'"},
             status=status.HTTP_200_OK,
+        )
+
+    @staticmethod
+    def _process(event_type: str, parsed_entries: list, delivery_id: str) -> JsonResponse:
+        """Forward to the agent; an agent failure fails the delivery so GitHub shows it and can redeliver."""
+        try:
+            result = forward_events_to_agent(parsed_entries, delivery_id=delivery_id)
+        except AgentUnavailable:
+            return JsonResponse(
+                {"success": False, "error": "Agent service unavailable; redeliver this event later."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        return JsonResponse(
+            {"success": True, "message": f"Processed {event_type} event", **result},
+            status=status.HTTP_201_CREATED if result.get("created") else status.HTTP_200_OK,
         )

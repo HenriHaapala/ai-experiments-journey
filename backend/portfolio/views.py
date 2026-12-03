@@ -18,7 +18,7 @@ from groq import Groq
 from .models import RoadmapSection, LearningEntry, KnowledgeChunk, RoadmapItem
 from django.db.models import Q # Added for keyword search
 from .serializers import RoadmapSectionSerializer, LearningEntrySerializer
-from .utils.utils import smart_retrieve, public_knowledge_chunks
+from .utils.utils import smart_retrieve, public_knowledge_chunks, parse_source_type
 
 class RoadmapSectionListView(generics.ListAPIView):
     queryset = RoadmapSection.objects.all().prefetch_related("items")
@@ -87,7 +87,7 @@ class RAGSearchView(APIView):
 
     """
     POST /api/rag/search/
-    Body: { "query": "...", "top_k": 5 }
+    Body: { "query": "...", "top_k": 5, "source_type": "roadmap_item" (optional) }
     Performs semantic search using RAG
     """
     def post(self, request, *args, **kwargs):
@@ -98,6 +98,10 @@ class RAGSearchView(APIView):
         top_k = request.data.get("top_k", 5)
         if type(top_k) is not int or not 1 <= top_k <= 10:
             return Response({"error": "top_k must be an integer between 1 and 10."}, status=400)
+        try:
+            source_type = parse_source_type(request.data.get("source_type"))
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
 
         if not query:
             return Response(
@@ -137,7 +141,8 @@ class RAGSearchView(APIView):
             chunks_qs, debug = smart_retrieve(
                 query_vector,
                 top_k=top_k,
-                candidate_k=max(16, top_k * 3)
+                candidate_k=max(16, top_k * 3),
+                source_types=[source_type] if source_type else None,
             )
 
             results = []
@@ -145,6 +150,7 @@ class RAGSearchView(APIView):
                 results.append({
                     "id": chunk.id,
                     "source_type": chunk.source_type,
+                    "source_id": chunk.source_id,
                     "title": chunk.title,
                     "content": chunk.content,
                     "section_title": chunk.section_title,

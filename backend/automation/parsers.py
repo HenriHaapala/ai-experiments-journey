@@ -1,7 +1,56 @@
 """
 Parsers for incoming automation events (e.g., GitHub webhooks).
 """
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
+
+# Paths that are build artifacts or local machine state, never learning content.
+NOISE_PATH_SUFFIXES = (".pyc", ".pyo", ".log", ".DS_Store")
+NOISE_PATH_PARTS = ("__pycache__/", "node_modules/", ".next/", ".pytest_cache/", ".ruff_cache/")
+NOISE_PATHS = {".claude/settings.local.json"}
+
+FILE_STATUS_ORDER = ("added", "modified", "removed")
+
+
+def is_noise_path(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    if normalized in NOISE_PATHS or normalized.endswith(NOISE_PATH_SUFFIXES):
+        return True
+    return any(part in f"/{normalized}" for part in NOISE_PATH_PARTS)
+
+
+def collect_file_changes(commits: List[Dict[str, Any]]) -> Tuple[Dict[str, str], int]:
+    """
+    Net per-file status across all commits of a push, in commit order.
+
+    Returns ({path: "added" | "modified" | "removed"}, number of noise paths hidden).
+    A file added and then removed within the same push is dropped entirely.
+    """
+    statuses: Dict[str, str] = {}
+    noise: set = set()
+    for commit in commits:
+        for key in FILE_STATUS_ORDER:
+            for path in commit.get(key) or []:
+                if is_noise_path(path):
+                    noise.add(path)
+                    continue
+                previous = statuses.get(path)
+                if key == "added":
+                    statuses[path] = "modified" if previous == "removed" else "added"
+                elif key == "modified":
+                    statuses[path] = "added" if previous == "added" else "modified"
+                elif previous == "added":
+                    statuses.pop(path)
+                else:
+                    statuses[path] = "removed"
+    return statuses, len(noise)
+
+
+def _housekeeping_reason(file_changes: List[Dict[str, str]], hidden_noise_files: int) -> Optional[str]:
+    """A push that only deletes files and/or touches build artifacts is clean-up, not learning."""
+    touched_anything = bool(file_changes) or hidden_noise_files > 0
+    if touched_anything and all(fc["status"] == "removed" for fc in file_changes):
+        return "housekeeping_only"
+    return None
 
 
 def parse_push_event(payload: Dict[str, Any], delivery_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -21,17 +70,20 @@ def parse_push_event(payload: Dict[str, Any], delivery_id: Optional[str] = None)
 
     commit_lines: List[str] = []
     commit_messages: List[str] = []
-    changed_files: List[str] = []
+    headlines: List[str] = []
+    file_statuses, hidden_noise_files = collect_file_changes(commits)
+    changed_files = sorted(file_statuses)
+    file_changes = [{"path": path, "status": file_statuses[path]} for path in changed_files]
 
     for commit in commits:
         message = (commit.get("message") or "").strip()
         commit_messages.append(message)
+        headline = message.splitlines()[0].strip() if message else ""
+        if headline and not headline.lower().startswith("merge "):
+            headlines.append(headline)
         author = (commit.get("author") or {}).get("name") or "unknown author"
         sha_short = (commit.get("id") or commit.get("sha") or "")[:7]
         url = commit.get("url")
-        for key in ["added", "modified", "removed"]:
-            for path in commit.get(key) or []:
-                changed_files.append(path)
 
         line = f"- {message} (by {author}"
         if sha_short:
@@ -53,11 +105,10 @@ def parse_push_event(payload: Dict[str, Any], delivery_id: Optional[str] = None)
         content_lines.append(f"Compare: {compare_url}")
 
     content_lines.append("")
-    if changed_files:
-        unique_files = sorted(set(changed_files))
+    if file_changes:
         content_lines.append("")
         content_lines.append("Files changed:")
-        content_lines.extend(f"- {fp}" for fp in unique_files)
+        content_lines.extend(f"- {fc['status']}: {fc['path']}" for fc in file_changes)
 
     content_lines.append("")
     content_lines.append("Commits:")
@@ -68,7 +119,11 @@ def parse_push_event(payload: Dict[str, Any], delivery_id: Optional[str] = None)
         "content": "\n".join(content_lines),
         "is_public": True,
         "messages": commit_messages,
-        "files": sorted(set(changed_files)),
+        "headlines": headlines,
+        "files": changed_files,
+        "file_changes": file_changes,
+        "hidden_noise_files": hidden_noise_files,
+        "skip_reason": _housekeeping_reason(file_changes, hidden_noise_files),
         # Extra context for downstream LLM summarization
         "summary_payload": {
             "event_type": "push",
@@ -78,7 +133,8 @@ def parse_push_event(payload: Dict[str, Any], delivery_id: Optional[str] = None)
             "compare_url": compare_url,
             "commit_messages": commit_messages,
             "commit_lines": commit_lines,
-            "files": sorted(set(changed_files)),
+            "files": changed_files,
+            "file_changes": file_changes,
         },
     }
 
@@ -138,6 +194,7 @@ def parse_pull_request_event(payload: Dict[str, Any], delivery_id: Optional[str]
         "content": "\n".join(content_lines),
         "is_public": True,
         "messages": [title, body] + label_names,
+        "headlines": [title],
         "summary_payload": {
             "event_type": "pull_request",
             "delivery_id": delivery_id,

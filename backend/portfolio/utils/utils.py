@@ -6,6 +6,37 @@ from pgvector.django import CosineDistance
 from ..models import KnowledgeChunk, LearningEntry, SiteContent
 
 
+def parse_source_type(value: Any) -> Optional[str]:
+    """
+    Validate an optional knowledge source filter (e.g. "roadmap_item").
+
+    Returns None when no filter was given; raises ValueError for unknown values.
+    """
+    if value is None or value == "":
+        return None
+    if value not in KnowledgeChunk.SourceType.values:
+        allowed = ", ".join(KnowledgeChunk.SourceType.values)
+        raise ValueError(f"source_type must be one of: {allowed}.")
+    return value
+
+
+def parse_areas(value: Any) -> List[str]:
+    """
+    Validate learning entry area tags (LearningEntry.Area values).
+
+    Returns the distinct areas in the given order; raises ValueError for anything else.
+    """
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError("areas must be a list.")
+    unknown = [area for area in value if area not in LearningEntry.Area.values]
+    if unknown:
+        allowed = ", ".join(LearningEntry.Area.values)
+        raise ValueError(f"Unknown areas {unknown}; allowed: {allowed}.")
+    return list(dict.fromkeys(value))
+
+
 def public_knowledge_chunks():
     # Enforce visibility at read time, including stale indexed content.
     return KnowledgeChunk.objects.exclude(

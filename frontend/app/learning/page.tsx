@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import Navigation from "../components/layout/Navigation";
 import Footer from "../components/layout/Footer";
 import PageWrapper from "../components/layout/PageWrapper";
@@ -17,6 +18,7 @@ type LearningEntry = {
   id: number;
   title: string;
   content: string;
+  areas: string[];
   created_at: string;
   updated_at: string;
   is_public: boolean;
@@ -128,7 +130,7 @@ export default function LearningPage() {
               </li>
             </ul>
             <p className="text-xs leading-relaxed text-text-gray md:text-sm">
-              A <strong>LangChain-powered agent</strong> orchestrates these tools intelligently - analyzing my GitHub commits, study sessions, and project work to automatically document my learning journey. The agent uses <strong>Groq&apos;s Llama 3.3</strong> for reasoning and <strong>Cohere embeddings</strong> for semantic understanding.
+              A <strong>LangChain-powered agent</strong> orchestrates these tools intelligently - analyzing my GitHub commits, study sessions, and project work to automatically document my learning journey. The agent uses <strong>GPT-OSS 120B on Groq</strong> for reasoning and <strong>Cohere embeddings</strong> for semantic understanding.
             </p>
           </div>
 
@@ -173,8 +175,31 @@ export default function LearningPage() {
                       <span className="text-primary-red red-text-stroke">▸</span>
                       {entry.section_title && <span>{entry.section_title}</span>}
                       {entry.section_title && entry.roadmap_item_title && <span>→</span>}
-                      {entry.roadmap_item_title && <span>{entry.roadmap_item_title}</span>}
+                      {entry.roadmap_item_title &&
+                        (entry.roadmap_item ? (
+                          <Link
+                            href={`/roadmap#topic-${entry.roadmap_item}`}
+                            className="underline decoration-primary-red/50 underline-offset-4 hover:text-text-light hover:decoration-primary-red"
+                          >
+                            {entry.roadmap_item_title}
+                          </Link>
+                        ) : (
+                          <span>{entry.roadmap_item_title}</span>
+                        ))}
                     </div>
+                  )}
+
+                  {entry.areas.length > 0 && (
+                    <ul aria-label="Project areas" className="mb-3 flex flex-wrap gap-2 p-0 md:mb-4">
+                      {entry.areas.map((area) => (
+                        <li
+                          key={area}
+                          className="list-none rounded border border-primary-red/30 bg-primary-red/10 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-text-light"
+                        >
+                          {area}
+                        </li>
+                      ))}
+                    </ul>
                   )}
 
                   <div className="mb-2 whitespace-pre-wrap rounded border border-primary-red/20 bg-black/30 p-3 text-sm leading-relaxed text-text-light md:p-4 md:text-base">

@@ -52,6 +52,14 @@ export default function RoadmapPage() {
     load();
   }, []);
 
+  // Topics render after the fetch, so jump to a linked topic (#topic-<id>) once they exist.
+  useEffect(() => {
+    if (loading || !window.location.hash.startsWith("#topic-")) return;
+    document
+      .getElementById(window.location.hash.slice(1))
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [loading]);
+
   const getStatusIcon = (status: RoadmapItem["status"]) => {
     switch (status) {
       case "DONE":
@@ -127,7 +135,8 @@ export default function RoadmapPage() {
                     .map((item) => (
                       <li
                         key={item.id}
-                        className={`list-none rounded border p-3 transition-colors md:p-4 ${getStatusColor(item.status)}`}
+                        id={`topic-${item.id}`}
+                        className={`list-none scroll-mt-24 rounded border p-3 transition-colors target:ring-2 target:ring-primary-red md:p-4 ${getStatusColor(item.status)}`}
                       >
                         <div className="mb-1 flex items-center gap-3 text-sm font-semibold text-text-light md:mb-2 md:text-base">
                           <span className="flex items-center justify-center w-6 h-6">

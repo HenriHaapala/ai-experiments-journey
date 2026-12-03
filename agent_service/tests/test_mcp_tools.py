@@ -1,233 +1,102 @@
 """
-Tests for MCP tool wrappers
-Tests tool integration with backend API
+MCP client used by the chat agent and the learning logger.
+
+The backend is replaced by an httpx MockTransport, so these tests check the exact
+requests the agent sends and how it reads the answers, without a network.
 """
-import pytest
-from unittest.mock import patch, MagicMock
+import json
+from typing import Callable, Dict, List
+
 import httpx
+import pytest
+
+import mcp_tools
+from mcp_tools import MCPToolExecutor, create_langchain_tools
+
+SERVICE_KEY = "test-only-service-key"
+BACKEND = "http://backend.test"
+
+Handler = Callable[[httpx.Request], httpx.Response]
 
 
-@pytest.mark.asyncio
-class TestGetRoadmap:
-    """Test get_roadmap MCP tool"""
+@pytest.fixture
+def backend(monkeypatch):
+    """Returns a factory: give it a request handler, get an executor wired to it, plus the requests it saw."""
+    monkeypatch.setenv("INTERNAL_API_KEY", SERVICE_KEY)
+    real_client = httpx.Client
 
-    @patch('httpx.get')
-    async def test_get_roadmap_success(self, mock_get, sample_roadmap_data):
-        """Test successful roadmap retrieval"""
-        from mcp_tools import get_roadmap
+    def make(handler: Handler):
+        seen: List[httpx.Request] = []
 
-        # Mock HTTP response
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = sample_roadmap_data
-        mock_get.return_value = mock_response
+        def record(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return handler(request)
 
-        result = await get_roadmap()
-
-        assert result["success"] is True
-        assert "roadmap" in result
-        assert len(result["roadmap"]) == 1
-        assert result["roadmap"][0]["title"] == "Machine Learning Fundamentals"
-
-    @patch('httpx.get')
-    async def test_get_roadmap_api_error(self, mock_get):
-        """Test roadmap retrieval with API error"""
-        from mcp_tools import get_roadmap
-
-        # Mock HTTP error
-        mock_get.side_effect = httpx.RequestError("Connection failed")
-
-        result = await get_roadmap()
-
-        assert result["success"] is False
-        assert "error" in result
-
-
-@pytest.mark.asyncio
-class TestGetLearningEntries:
-    """Test get_learning_entries MCP tool"""
-
-    @patch('httpx.get')
-    async def test_get_learning_entries_success(self, mock_get, sample_learning_entries):
-        """Test successful learning entries retrieval"""
-        from mcp_tools import get_learning_entries
-
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = sample_learning_entries
-        mock_get.return_value = mock_response
-
-        result = await get_learning_entries(limit=10)
-
-        assert result["success"] is True
-        assert "entries" in result
-        assert len(result["entries"]) == 1
-
-    @patch('httpx.get')
-    async def test_get_learning_entries_with_roadmap_item_filter(self, mock_get):
-        """Test filtering entries by roadmap_item"""
-        from mcp_tools import get_learning_entries
-
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = []
-        mock_get.return_value = mock_response
-
-        result = await get_learning_entries(roadmap_item_id=5, limit=20)
-
-        # Verify URL parameters
-        call_url = str(mock_get.call_args[0][0])
-        assert "roadmap_item=5" in call_url
-        assert "limit=20" in call_url
-
-
-@pytest.mark.asyncio
-class TestSearchKnowledge:
-    """Test search_knowledge MCP tool"""
-
-    @patch('httpx.post')
-    async def test_search_knowledge_success(self, mock_post, sample_search_results):
-        """Test successful knowledge search"""
-        from mcp_tools import search_knowledge
-
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = sample_search_results
-        mock_post.return_value = mock_response
-
-        result = await search_knowledge("neural networks", top_k=3)
-
-        assert result["success"] is True
-        assert "results" in result
-        assert len(result["results"]) == 1
-
-    @patch('httpx.post')
-    async def test_search_knowledge_empty_query(self, mock_post):
-        """Test search with empty query"""
-        from mcp_tools import search_knowledge
-
-        # Should handle empty query gracefully
-        result = await search_knowledge("", top_k=5)
-
-        # Either returns error or passes to API
-        assert "success" in result or "error" in result
-
-
-@pytest.mark.asyncio
-class TestAddLearningEntry:
-    """Test add_learning_entry MCP tool"""
-
-    @patch('httpx.post')
-    async def test_add_learning_entry_success(self, mock_post):
-        """Test successful learning entry creation"""
-        from mcp_tools import add_learning_entry
-
-        mock_response = MagicMock()
-        mock_response.status_code = 201
-        mock_response.json.return_value = {
-            "success": True,
-            "entry": {
-                "id": 99,
-                "title": "Test Entry",
-                "content": "Test content"
-            }
-        }
-        mock_post.return_value = mock_response
-
-        result = await add_learning_entry(
-            title="Test Entry",
-            content="Test content",
-            roadmap_item_id=1,
-            is_public=True
+        monkeypatch.setattr(
+            mcp_tools.httpx, "Client", lambda **kwargs: real_client(transport=httpx.MockTransport(record), **kwargs)
         )
+        return MCPToolExecutor(backend_url=BACKEND), seen
 
-        assert result["success"] is True
-        assert "entry" in result
-        assert result["entry"]["id"] == 99
-
-    @patch('httpx.post')
-    async def test_add_learning_entry_missing_required_fields(self, mock_post):
-        """Test entry creation with missing fields"""
-        from mcp_tools import add_learning_entry
-
-        # Should handle missing fields gracefully or raise validation error
-        try:
-            result = await add_learning_entry(title="", content="")
-            # If it doesn't raise, check for error response
-            assert "error" in result or result["success"] is False
-        except Exception:
-            # Validation error is acceptable
-            pass
+    return make
 
 
-@pytest.mark.asyncio
-class TestGetProgressStats:
-    """Test get_progress_stats MCP tool"""
-
-    @patch('httpx.get')
-    async def test_get_progress_stats_success(self, mock_get, sample_progress_stats):
-        """Test successful progress stats retrieval"""
-        from mcp_tools import get_progress_stats
-
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = sample_progress_stats
-        mock_get.return_value = mock_response
-
-        result = await get_progress_stats()
-
-        assert result["success"] is True
-        assert "stats" in result
-        assert "roadmap" in result["stats"]
-        assert "learning" in result["stats"]
-        assert "knowledge_base" in result["stats"]
-
-    @patch('httpx.get')
-    async def test_get_progress_stats_includes_completion_percentage(
-        self, mock_get, sample_progress_stats
-    ):
-        """Test progress stats includes completion percentage"""
-        from mcp_tools import get_progress_stats
-
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = sample_progress_stats
-        mock_get.return_value = mock_response
-
-        result = await get_progress_stats()
-
-        assert "completion_percentage" in result["stats"]["roadmap"]
-        assert result["stats"]["roadmap"]["completion_percentage"] == 50.0
+def _body(request: httpx.Request) -> Dict:
+    return json.loads(request.content)
 
 
-@pytest.mark.asyncio
-class TestToolErrorHandling:
-    """Test error handling across all tools"""
+def _tool(executor: MCPToolExecutor, name: str):
+    return next(tool for tool in create_langchain_tools(executor) if tool.name == name)
 
-    @patch('httpx.get')
-    async def test_tool_handles_timeout(self, mock_get):
-        """Test tools handle timeout errors"""
-        from mcp_tools import get_roadmap
 
-        mock_get.side_effect = httpx.TimeoutException("Request timeout")
+def test_chat_tool_adds_entry_linked_to_topic(backend):
+    executor, seen = backend(lambda r: httpx.Response(201, json={"success": True, "entry": {"id": 42}}))
 
-        result = await get_roadmap()
+    result = json.loads(
+        _tool(executor, "add_learning_entry").invoke(
+            {"title": "Built vector search", "content": "pgvector + Cohere", "roadmap_item_id": 10}
+        )
+    )
 
-        assert result["success"] is False
-        assert "error" in result
-        assert "timeout" in result["error"].lower()
+    request = seen[0]
+    assert (request.method, request.url.path) == ("POST", "/api/roadmap/learning-entries/")
+    assert request.headers["X-Service-Key"] == SERVICE_KEY
+    assert _body(request) == {
+        "title": "Built vector search", "content": "pgvector + Cohere", "is_public": True, "roadmap_item": 10,
+    }
+    assert result["entry"]["id"] == 42
 
-    @patch('httpx.post')
-    async def test_tool_handles_server_error(self, mock_post):
-        """Test tools handle 500 errors"""
-        from mcp_tools import search_knowledge
 
-        mock_response = MagicMock()
-        mock_response.status_code = 500
-        mock_response.text = "Internal Server Error"
-        mock_post.return_value = mock_response
+def test_backend_error_is_reported_not_hidden(backend):
+    executor, _ = backend(lambda r: httpx.Response(500, text="Internal Server Error"))
 
-        result = await search_knowledge("test query")
+    result = json.loads(executor.add_learning_entry(title="T", content="C", roadmap_item_id=10))
 
-        assert result["success"] is False
-        assert "error" in result
+    assert result["success"] is False
+    assert "500" in result["error"]
+
+
+def test_topic_search_is_limited_to_roadmap_topics(backend):
+    executor, seen = backend(lambda r: httpx.Response(200, json={"success": True, "results": []}))
+
+    executor.search_knowledge("pgvector search", top_k=5, source_type="roadmap_item")
+
+    assert seen[0].url.path == "/api/rag/search/"
+    assert _body(seen[0]) == {"query": "pgvector search", "top_k": 5, "source_type": "roadmap_item"}
+
+
+def test_roadmap_is_returned_as_backend_list(backend):
+    sections = [{"id": 1, "title": "RAG Systems", "items": [{"id": 10, "title": "Embeddings"}]}]
+    executor, seen = backend(lambda r: httpx.Response(200, json=sections))
+
+    assert json.loads(executor.get_roadmap()) == sections
+    assert seen[0].url.path == "/api/roadmap/sections/"
+
+
+def test_chat_agent_gets_all_mcp_tools(backend):
+    executor, _ = backend(lambda r: httpx.Response(200, json={}))
+
+    names = {tool.name for tool in create_langchain_tools(executor)}
+
+    assert names == {
+        "get_roadmap", "get_learning_entries", "search_knowledge", "add_learning_entry", "get_progress_stats",
+    }

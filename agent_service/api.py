@@ -15,8 +15,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
-# Load environment variables
+# Load environment variables (before importing modules that read them at import time)
 load_dotenv()
+
+from learning_logger import GitHubEvent  # noqa: E402
 
 # Configure logging
 logging.basicConfig(
@@ -231,6 +233,34 @@ async def execute_tool(request: ToolExecutionRequest):
     except Exception as e:
         logger.error(f"Error executing tool {request.tool_name}: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Tool execution error: {str(e)}")
+
+# Learning log from GitHub activity (called by the Django webhook)
+@app.post("/api/learning/github-event")
+def learning_from_github_event(event: GitHubEvent):
+    """
+    Turn a parsed GitHub event into a learning entry linked to a roadmap topic.
+
+    With save=false nothing is stored; the proposed title, topic and content are
+    returned (used to preview re-linking of existing entries).
+    """
+    from learning_logger import LearningLogError, get_learning_logger
+
+    try:
+        result = get_learning_logger().process(event)
+    except LearningLogError as exc:
+        logger.error("Learning log failed: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    logger.info(
+        "Learning log %s: topic=%s confidence=%.2f summary=%s%s",
+        "saved" if result.entry_id else "previewed",
+        result.topic.id if result.topic else None,
+        result.confidence,
+        result.summary_source,
+        f" warning={result.warning}" if result.warning else "",
+    )
+    return result.as_dict()
+
 
 # List available tools
 @app.get("/api/tools")

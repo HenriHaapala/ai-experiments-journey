@@ -7,9 +7,10 @@ import logging
 from typing import Dict, Any, Optional, List
 
 from langchain_groq import ChatGroq
-from langchain.agents import AgentExecutor, create_react_agent
-from langchain.prompts import PromptTemplate
-from langchain.schema import HumanMessage, AIMessage, SystemMessage
+# LangChain 1.x moved the ReAct AgentExecutor to langchain-classic.
+from langchain_classic.agents import AgentExecutor, create_react_agent
+from langchain_core.prompts import PromptTemplate
+from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from dotenv import load_dotenv
 
 from mcp_tools import create_langchain_tools, MCPToolExecutor

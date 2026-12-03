@@ -16,6 +16,7 @@ from django.db.models import Q, Count, F
 from pgvector.django import CosineDistance
 import cohere
 from core.throttles import reserve_ai_request
+from portfolio.utils.utils import parse_areas, parse_source_type
 
 
 def generate_embedding(text: str) -> list[float]:
@@ -112,6 +113,10 @@ def handle_search_knowledge(arguments: dict) -> dict:
         return {"success": False, "error": "Query must be text of at most 4000 characters."}
     if type(top_k) is not int or not 1 <= top_k <= 10:
         return {"success": False, "error": "top_k must be from 1 to 10."}
+    try:
+        source_type = parse_source_type(arguments.get("source_type"))
+    except ValueError as exc:
+        return {"success": False, "error": str(exc)}
     if not reserve_ai_request():
         return {"success": False, "error": "Daily AI request limit reached."}
 
@@ -126,10 +131,13 @@ def handle_search_knowledge(arguments: dict) -> dict:
         }
     
     # Perform vector similarity search (distance -> lower is better, so we negate for ordering)
-    chunks = KnowledgeChunk.objects.annotate(
+    chunks = KnowledgeChunk.objects.all()
+    if source_type:
+        chunks = chunks.filter(source_type=source_type)
+    chunks = chunks.annotate(
         distance=CosineDistance(F('vector'), query_vector)
     ).order_by('distance')[:top_k]
-    
+
     results = []
     for chunk in chunks:
         results.append({
@@ -137,6 +145,7 @@ def handle_search_knowledge(arguments: dict) -> dict:
             "title": chunk.title,
             "content": chunk.content[:500],  # Truncate for brevity
             "source_type": chunk.source_type,
+            "source_id": chunk.source_id,
             "section_title": chunk.section_title or "",
             "distance": float(getattr(chunk, 'distance', 0)),
             "similarity": 1 - float(getattr(chunk, 'distance', 0))  # Convert distance to similarity
@@ -159,11 +168,16 @@ def handle_add_learning_entry(arguments: dict) -> dict:
     
     if not title or not content:
         return {"success": False, "error": "Title and content are required"}
-    
+    try:
+        areas = parse_areas(arguments.get("areas"))
+    except ValueError as exc:
+        return {"success": False, "error": str(exc)}
+
     # Create the entry
     entry_data = {
         "title": title,
         "content": content,
+        "areas": areas,
         "is_public": is_public
     }
     
@@ -185,6 +199,7 @@ def handle_add_learning_entry(arguments: dict) -> dict:
             "id": entry.id,
             "title": entry.title,
             "content": entry.content,
+            "areas": entry.areas,
             "created_at": entry.created_at.isoformat()
         }
     }

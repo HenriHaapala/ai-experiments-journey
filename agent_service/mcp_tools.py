@@ -8,7 +8,7 @@ import logging
 from typing import Dict, Any, Optional, List
 
 import httpx
-from langchain.tools import StructuredTool
+from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -99,19 +99,19 @@ class MCPToolExecutor:
         result = self._call_backend(endpoint)
         return json.dumps(result, indent=2)
 
-    def search_knowledge(self, query: str, top_k: int = 5) -> str:
+    def search_knowledge(self, query: str, top_k: int = 5, source_type: Optional[str] = None) -> str:
         """
         Semantic search across all portfolio knowledge
 
         Args:
             query: Search query
             top_k: Number of results to return
+            source_type: Optional filter, e.g. "roadmap_item" to search roadmap topics only
         """
-        result = self._call_backend(
-            "/api/rag/search/",
-            method="POST",
-            data={"query": query, "top_k": top_k}
-        )
+        data: Dict[str, Any] = {"query": query, "top_k": top_k}
+        if source_type:
+            data["source_type"] = source_type
+        result = self._call_backend("/api/rag/search/", method="POST", data=data)
         return json.dumps(result, indent=2)
 
     def add_learning_entry(
@@ -119,7 +119,8 @@ class MCPToolExecutor:
         title: str,
         content: str,
         roadmap_item_id: Optional[int] = None,
-        is_public: bool = True
+        is_public: bool = True,
+        areas: Optional[List[str]] = None,
     ) -> str:
         """
         Create a new learning log entry
@@ -129,14 +130,17 @@ class MCPToolExecutor:
             content: Content/description of what was learned
             roadmap_item_id: Optional roadmap item to link to
             is_public: Whether the entry is public
+            areas: Optional project area tags (Frontend, Backend, AI, RAG, MCP, Tests, Config, Docs)
         """
-        data = {
+        data: Dict[str, Any] = {
             "title": title,
             "content": content,
             "is_public": is_public
         }
         if roadmap_item_id:
             data["roadmap_item"] = roadmap_item_id
+        if areas:
+            data["areas"] = areas
 
         result = self._call_backend(
             "/api/roadmap/learning-entries/",
@@ -155,6 +159,10 @@ class MCPToolExecutor:
 class SearchKnowledgeInput(BaseModel):
     query: str = Field(..., description="Search query for semantic knowledge search")
     top_k: int = Field(5, description="Number of results to return (default: 5)")
+    source_type: Optional[str] = Field(
+        None,
+        description="Optional filter: learning_entry, roadmap_item, site_content or document",
+    )
 
 
 class AddLearningEntryInput(BaseModel):
@@ -162,6 +170,10 @@ class AddLearningEntryInput(BaseModel):
     content: str = Field(..., description="Detailed content of what was learned")
     roadmap_item_id: Optional[int] = Field(None, description="Optional roadmap item ID to link to")
     is_public: bool = Field(True, description="Whether the entry is public (default: True)")
+    areas: Optional[List[str]] = Field(
+        None,
+        description="Optional project area tags: Frontend, Backend, AI, RAG, MCP, Tests, Config or Docs",
+    )
 
 
 class GetLearningEntriesInput(BaseModel):

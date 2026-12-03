@@ -35,6 +35,8 @@ export default function HomePage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // undefined = still loading, null = no entries / failed
+  const [lastUpdate, setLastUpdate] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
     const checkHealth = async () => {
@@ -49,6 +51,34 @@ export default function HomePage() {
     };
     checkHealth();
   }, []);
+
+  useEffect(() => {
+    // Latest public learning-log entry (API returns newest first) = last site update
+    const loadLastUpdate = async () => {
+      try {
+        const res = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/learning/public/`);
+        if (!res.ok) throw new Error("Bad response");
+        const data = await res.json();
+        setLastUpdate(Array.isArray(data) && data.length > 0 ? data[0].created_at : null);
+      } catch {
+        setLastUpdate(null);
+      }
+    };
+    loadLastUpdate();
+  }, []);
+
+  const formatLastUpdate = (iso: string | null | undefined) => {
+    if (iso === undefined) return "Checking";
+    if (!iso) return "Unknown";
+    const date = new Date(iso);
+    const time = date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    if (date.toDateString() === today.toDateString()) return `Today, ${time}`;
+    if (date.toDateString() === yesterday.toDateString()) return `Yesterday, ${time}`;
+    return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}, ${time}`;
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -136,8 +166,8 @@ export default function HomePage() {
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-primary-red">●</span>
-                <span>Last Login:</span>
-                <span className="uppercase">Today, 05:45 AM</span>
+                <span>Last Update:</span>
+                <span className="uppercase">{formatLastUpdate(lastUpdate)}</span>
               </div>
             </div>
           </div>

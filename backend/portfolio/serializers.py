@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from .models import RoadmapSection, RoadmapItem, LearningEntry, Media, SecurityAudit
+from .utils.utils import parse_areas
 
 
 class RoadmapItemSerializer(serializers.ModelSerializer):
@@ -30,6 +31,10 @@ class LearningEntrySerializer(serializers.ModelSerializer):
         source="roadmap_item.section.title", read_only=True
     )
     media = MediaSerializer(many=True, read_only=True)
+    areas = serializers.ListField(
+        child=serializers.ChoiceField(choices=LearningEntry.Area.choices),
+        required=False,
+    )
 
     class Meta:
         model = LearningEntry
@@ -37,6 +42,7 @@ class LearningEntrySerializer(serializers.ModelSerializer):
             "id",
             "title",
             "content",
+            "areas",
             "created_at",
             "updated_at",
             "is_public",
@@ -45,6 +51,12 @@ class LearningEntrySerializer(serializers.ModelSerializer):
             "section_title",
             "media",
         ]
+
+    def validate_areas(self, areas: list[str]) -> list[str]:
+        try:
+            return parse_areas(areas)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
 
 class SecurityAuditSerializer(serializers.ModelSerializer):
