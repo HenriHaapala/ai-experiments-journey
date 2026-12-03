@@ -382,7 +382,7 @@ class TestAIChatAnswers:
     """Chat used by the frontend: guardrail -> Cohere embedding -> retrieval -> Groq answer."""
 
     URL = "/api/ai/chat/"
-    RETRIEVED = SimpleNamespace(title="RAG notes", content="Built vector search with pgvector and Cohere.")
+    RETRIEVED = SimpleNamespace(title="RAG notes", section_title="", content="Built vector search with pgvector and Cohere.")
 
     @pytest.fixture(autouse=True)
     def providers(self, monkeypatch):
@@ -446,3 +446,65 @@ class TestHealthCheck:
         assert response.status_code == status.HTTP_200_OK
         assert response.data["status"] == "ok"
         assert "database" in response.data
+
+
+class TestFollowUpQueries:
+    """Suggested queries are phrased as things the visitor sends, never questions back."""
+
+    @staticmethod
+    def groq_returning(text):
+        client = MagicMock()
+        client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=text))]
+        )
+        return client
+
+    @pytest.mark.django_db
+    @pytest.mark.usefixtures("roadmap_section")
+    def test_no_topics_suggests_real_site_content_without_llm(self):
+        KnowledgeChunk.objects.create(
+            source_type=KnowledgeChunk.SourceType.DOCUMENT,
+            title="CV",
+            content="Work history",
+            vector=[0.0] * 1024,
+        )
+        groq = MagicMock()
+
+        result = views.AIChatView()._generate_follow_up_questions("hi", ["", ""], groq, "m")
+
+        assert result == [
+            "What is Henri learning in Machine Learning Fundamentals?",
+            "What does CV say about Henri?",
+        ]
+        groq.chat.completions.create.assert_not_called()
+
+    @pytest.mark.django_db
+    def test_no_topics_and_empty_site_suggests_nothing(self):
+        result = views.AIChatView()._generate_follow_up_questions("hi", [], MagicMock(), "m")
+
+        assert result == []
+
+    def test_topics_are_passed_to_the_llm(self):
+        groq = self.groq_returning(
+            "1. Tell me about Henri's Django work\n- What did Henri build with React?"
+        )
+
+        result = views.AIChatView()._generate_follow_up_questions(
+            "skills?", ["Django", "Django", "React"], groq, "m"
+        )
+
+        prompt = groq.chat.completions.create.call_args.kwargs["messages"][1]["content"]
+        assert "Django, React" in prompt
+        assert result == [
+            "Tell me about Henri's Django work",
+            "What did Henri build with React?",
+        ]
+
+    def test_llm_failure_returns_no_suggestions(self, caplog):
+        groq = MagicMock()
+        groq.chat.completions.create.side_effect = RuntimeError("down")
+
+        result = views.AIChatView()._generate_follow_up_questions("q", ["Django"], groq, "m")
+
+        assert result == []
+        assert "Failed to generate follow-up questions" in caplog.text

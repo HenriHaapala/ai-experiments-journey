@@ -11,6 +11,7 @@ from core.throttles import AIBurstThrottle, AIDailyThrottle, enforce_ai_budget
 
 from pgvector.django import CosineDistance
 
+import logging
 import os
 import cohere
 from groq import Groq
@@ -19,6 +20,28 @@ from .models import RoadmapSection, LearningEntry, KnowledgeChunk, RoadmapItem
 from django.db.models import Q # Added for keyword search
 from .serializers import RoadmapSectionSerializer, LearningEntrySerializer
 from .utils.utils import smart_retrieve, public_knowledge_chunks, parse_source_type
+
+logger = logging.getLogger(__name__)
+
+FOLLOW_UP_COUNT = 3
+
+
+def suggestions_from_site_data() -> list[str]:
+    """
+    Queries built from what the site actually holds, for when retrieval found nothing.
+    Every suggestion points at real content, so clicking it can be answered.
+    """
+    sections = RoadmapSection.objects.values_list("title", flat=True)[:2]
+    documents = (
+        public_knowledge_chunks()
+        .filter(source_type=KnowledgeChunk.SourceType.DOCUMENT)
+        .order_by("title")
+        .values_list("title", flat=True)
+        .distinct()[:FOLLOW_UP_COUNT]
+    )
+    queries = [f"What is Henri learning in {title}?" for title in sections]
+    queries += [f"What does {title} say about Henri?" for title in documents]
+    return queries[:FOLLOW_UP_COUNT]
 
 class RoadmapSectionListView(generics.ListAPIView):
     queryset = RoadmapSection.objects.all().prefetch_related("items")
@@ -437,10 +460,12 @@ class AIChatView(APIView):
         except Exception as e:
              return Response({"error": "AI service unavailable."}, status=503)
 
-        # Generate follow-ups (simplified)
         follow_up_questions = []
         if not rate_limited:
-             follow_up_questions = self._generate_follow_up_questions(question, [], groq_client, groq_model)
+            topics = [t for c in chunks_qs for t in (c.title, c.section_title)]
+            follow_up_questions = self._generate_follow_up_questions(
+                question, topics, groq_client, groq_model
+            )
 
         return Response(
             {
@@ -454,52 +479,30 @@ class AIChatView(APIView):
             status=status.HTTP_200_OK,
         )
 
-    def _generate_follow_up_questions(self, question, context_blocks, groq_client, groq_model):
+    def _generate_follow_up_questions(
+        self, question: str, topics: list[str], groq_client: Groq, groq_model: str
+    ) -> list[str]:
         """
-        Generate 3 context-aware follow-up questions to help the user refine their query.
+        Suggest 3 queries the visitor could click and send next.
+        Written as the visitor's own words, never as questions back to the visitor.
         """
-        if not context_blocks:
-            # No context available - ask generic clarifying questions
-            return [
-                "What specific information about Henri are you looking for?",
-                "Tell me more about what aspect of this topic interests you",
-                "What would you like to know about Henri's work or experience?"
-            ]
+        unique_topics = list(dict.fromkeys(t for t in topics if t))
+        if not unique_topics:
+            return suggestions_from_site_data()
 
-        # Build a summary of available topics from context
-        topics = []
-        for block in context_blocks[:3]:  # Use top 3 chunks
-            if block.get('title'):
-                topics.append(block['title'])
-            if block.get('section_title'):
-                topics.append(block['section_title'])
-            if block.get('roadmap_item_title'):
-                topics.append(block['roadmap_item_title'])
+        topics_str = ", ".join(unique_topics[:5])
 
-        # Remove duplicates while preserving order
-        unique_topics = []
-        seen = set()
-        for topic in topics:
-            if topic and topic not in seen:
-                unique_topics.append(topic)
-                seen.add(topic)
+        followup_prompt = f"""A visitor to Henri's portfolio asked: "{question}"
 
-        topics_str = ", ".join(unique_topics[:5]) if unique_topics else "various topics"
+Topics available in the knowledge base: {topics_str}
 
-        # Create a prompt to generate contextual follow-up questions
-        followup_prompt = f"""Based on this user question: "{question}"
-
-And these available topics in the knowledge base: {topics_str}
-
-Generate exactly 3 helpful follow-up questions that the user could ask to refine their query and get better results.
+Write exactly 3 short queries the visitor could click and send next to learn more.
 
 Guidelines:
-- Write questions from the USER'S perspective (first person: "What did Henri study...", "Tell me about...", etc.)
-- Make questions specific to the available topics
-- Ask about different aspects (implementation vs theory, specific tools, use cases, etc.)
-- Keep questions concise (one sentence each)
-- Make them natural and conversational
-- DO NOT use second person ("Are you looking for...") - use first person or direct questions instead
+- Write each query as the visitor's own words, asking about Henri.
+- Never ask the visitor anything ("What would you like to know...", "Are you looking for...").
+- Make each query specific to the available topics and about a different aspect.
+- One sentence each, natural and concise.
 
 Examples of good phrasing:
 - "What technologies did Henri learn during his studies?"
@@ -512,7 +515,10 @@ Return ONLY the 3 questions, one per line, without numbering or bullet points.""
             response = groq_client.chat.completions.create(
                 model=groq_model,
                 messages=[
-                    {"role": "system", "content": "You are a helpful assistant that generates clarifying follow-up questions."},
+                    {
+                        "role": "system",
+                        "content": "You write suggested next queries for a portfolio chat.",
+                    },
                     {"role": "user", "content": followup_prompt}
                 ],
                 temperature=0.7,  # Slightly more creative for question variety
@@ -532,13 +538,8 @@ Return ONLY the 3 questions, one per line, without numbering or bullet points.""
                     cleaned_questions.append(q)
 
             # Return up to 3 questions
-            return cleaned_questions[:3] if cleaned_questions else []
+            return cleaned_questions[:FOLLOW_UP_COUNT]
 
-        except Exception as e:
-            # Fallback to generic questions if generation fails
-            print(f"Failed to generate follow-up questions: {e}")
-            return [
-                f"What specifically about {unique_topics[0] if unique_topics else 'this topic'} would you like to know?",
-                "Tell me more about the implementation details",
-                "What other aspects of Henri's work interest you?"
-            ]
+        except Exception:
+            logger.exception("Failed to generate follow-up questions")
+            return []
